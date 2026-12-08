@@ -32,7 +32,7 @@ This project uses multiple security scanning tools integrated into CI/CD:
 Security scans run on:
 - Every push to the `main` branch
 - Every pull request to `main`, `develop` or `WIP`
-- Weekly scheduled scans (Mondays at midnight UTC)
+- Weekly scheduled scans (Saturdays at 09:00 UTC)
 - Manual workflow dispatch
 
 **Path-filter note:** PR workflows only run when changed files match the `paths:` filters in `security.yml` (source, manifests, workflows and composite actions). PRs that touch only docs or unrelated config may not re-run dependency scans; the weekly schedule still scans installed dependencies for newly disclosed CVEs.

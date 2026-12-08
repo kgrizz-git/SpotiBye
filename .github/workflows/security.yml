@@ -28,7 +28,9 @@ on:
       - '.github/docker/**'
   # Weekly security scan on main branch
   schedule:
-    - cron: '0 0 * * 1'  # Every Monday at midnight UTC
+    # GitHub cron is always UTC. 09:00 UTC is early Saturday morning in US
+    # Eastern (04:00 EDT / 05:00 EST), so the run lands on Saturday locally.
+    - cron: '0 9 * * 6'  # Every Saturday at 09:00 UTC
   workflow_dispatch:
 
 permissions:

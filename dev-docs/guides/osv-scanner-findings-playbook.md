@@ -9,7 +9,7 @@
 
 | Surface | Trigger | Mechanism |
 |---|---|---|
-| `.github/workflows/security.yml` | PR to `main`/`develop`/`WIP`, weekly schedule (Mon 00:00 UTC), manual dispatch | `google/osv-scanner-action/osv-scanner-action@<sha>` Docker action. Sub-action only accepts `scan-args`; no `fail-on-vuln` knob at this layer. Always exits non-zero on findings. |
+| `.github/workflows/security.yml` | PR to `main`/`develop`/`WIP`, weekly schedule (Sat 09:00 UTC), manual dispatch | `google/osv-scanner-action/osv-scanner-action@<sha>` Docker action. Sub-action only accepts `scan-args`; no `fail-on-vuln` knob at this layer. Always exits non-zero on findings. |
 | `.pre-commit-config.yaml` | `pre-push` stage | `google/osv-scanner` pre-commit hook rev `vX.Y.Z`. Pre-commit bootstraps Go automatically. |
 
 Both surfaces must point at the **same scanner engine version**. Bump them together: when the GitHub Action sub-action SHA changes (typically via Dependabot PR), also update the pre-commit hook `rev` in the same PR, and vice-versa.

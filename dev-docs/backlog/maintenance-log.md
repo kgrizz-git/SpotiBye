@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-07 — Weekly Security Scan moves from Monday to Saturday
+
+PR: #80
+Scope: `.github/workflows/security.yml`, `SECURITY.md`, `.github/ACTIONS_OPTIMIZATION.md`, `dev-docs/guides/osv-scanner-findings-playbook.md`
+The weekly `security.yml` cron changes from `0 0 * * 1` (Monday 00:00 UTC) to `0 9 * * 6` (Saturday 09:00 UTC). GitHub Actions cron has no timezone field, so the hour moves with the day: 00:00 UTC Saturday would be Friday evening in US Eastern, while 09:00 UTC lands at 04:00 EDT / 05:00 EST on Saturday. Cadence references in `SECURITY.md`, the OSV playbook, and the actions-optimization notes were updated to match. Internal CI schedule only; no CHANGELOG entry.
+
 ## 2026-12-07 — Scheduled OSV findings cleared via transitive overrides
 
 PR: #80
