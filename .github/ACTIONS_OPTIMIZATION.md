@@ -28,7 +28,7 @@ This document explains the optimizations made to reduce redundant GitHub Actions
 
 **After**:
 - Runs only on PRs (not pushes) to main/develop/WIP
-- Added weekly scheduled scan (every Monday)
+- Added weekly scheduled scan (every Saturday)
 - Added conditional execution for language-specific scans
 
 **Impact**:

@@ -10,6 +10,18 @@
 
 ---
 
+## 2026-12-07 — Weekly Security Scan moves from Monday to Saturday
+
+PR: #80
+Scope: `.github/workflows/security.yml`, `SECURITY.md`, `.github/ACTIONS_OPTIMIZATION.md`, `dev-docs/guides/osv-scanner-findings-playbook.md`
+The weekly `security.yml` cron changes from `0 0 * * 1` (Monday 00:00 UTC) to `0 9 * * 6` (Saturday 09:00 UTC). GitHub Actions cron has no timezone field, so the hour moves with the day: 00:00 UTC Saturday would be Friday evening in US Eastern, while 09:00 UTC lands at 04:00 EST / 05:00 EDT on Saturday. Cadence references in `SECURITY.md`, the OSV playbook, and the actions-optimization notes were updated to match. Internal CI schedule only; no CHANGELOG entry.
+
+## 2026-12-07 — Scheduled OSV findings cleared via transitive overrides
+
+PR: #80
+Scope: `src/backend/package.json`, `src/backend/package-lock.json`
+The 2026-12-07 scheduled Security Scan (run 47720589054) failed with 8 advisories across cross-spawn, glob, minimatch, and ws. All are resolved with overrides rather than suppression: `cross-spawn` 7.1.2 (dev-only via eslint; Windows command/argument injection, fixed 7.1.1), `glob` 14.0.8 (via exceljs → archiver; absolute `ignore` bypass, fixed 14.0.6 — v14 still exposes the `glob.sync` API archiver-utils v2 calls, and Excel buffer write/read was smoke-tested; the Worker resolves exceljs's browser build, so archiver/glob/unzipper are not in the bundle), `minimatch` 11.0.11 (dev-only via eslint/typescript-eslint; the three 2026 advisories are fixed by 11.0.8), and `ws` 8.23.1 (dev-only via wrangler → miniflare; pong-flood memory exhaustion, fixed 8.23.0). `npm audit` additionally flagged `unzipper` ≤0.12.3 (zip-slip, GHSA-2756-j7rr-9464) through exceljs; the override to 0.12.5 also removes the fstream → rimraf 2 → glob 7 branch. ExcelJS's `WorkbookReader` streaming path (unused by the app) fails on ExcelJS's own output with 0.12.5 because ExcelJS writes `xl/workbook.xml` last and the newer unzipper preserves that order; 0.10.14 was flaky here too (1 of 5 local runs failed), so this is a pre-existing order sensitivity, not an app regression. Local osv-scanner reports no issues, `npm audit` is clean, and build/lint/test:run (1017 tests) pass. Internal-only; no CHANGELOG entry.
+
 ## 2026-11-21 — Vite dev-server RCE advisory and stale dependency suppressions cleared
 
 PR: #79
