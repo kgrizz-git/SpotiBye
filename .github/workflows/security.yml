@@ -69,7 +69,7 @@ jobs:
           (success() || failure()) && (github.event_name == 'pull_request' ||
           (github.event_name == 'push' && !github.event.forced &&
           github.event.before != '0000000000000000000000000000000000000000'))
-        uses: trufflesecurity/trufflehog@ea68ca03c865c5f324e86e849ced20ed3cf9dbbb
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71
         with:
           path: ./
           base: ${{ github.event_name == 'push' && github.event.before || github.event.repository.default_branch }}
@@ -87,7 +87,7 @@ jobs:
           github.event_name == 'workflow_dispatch' || (github.event_name == 'push' &&
           (github.event.forced ||
           github.event.before == '0000000000000000000000000000000000000000')))
-        uses: trufflesecurity/trufflehog@ea68ca03c865c5f324e86e849ced20ed3cf9dbbb
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71
         with:
           path: ./
           extra_args: --debug --only-verified --exclude-paths .trufflehog-exclude.txt
@@ -134,7 +134,7 @@ jobs:
       - name: OSV-Scanner Dependency Check
         id: osv
         if: success() || failure()
-        uses: google/osv-scanner-action/osv-scanner-action@b1d267aea5211fa648d9d442fa64b90dbdcbdd36  # v2.7.0
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932  # v2.7.1
         with:
           # OSV-Scanner honours .gitignore by default, so .venv/, node_modules/,
           # backups/, and docs/old-docs-backup/ are skipped without extra flags.
@@ -152,7 +152,7 @@ jobs:
       - name: IaC Security Check (Checkov)
         id: checkov
         if: (success() || failure()) && hashFiles('src/backend/wrangler.toml') != ''
-        uses: bridgecrewio/checkov-action@45edc9d8856b664db2ec251f5f8632361f0a67aa
+        uses: bridgecrewio/checkov-action@fbad74212186c2f7e34d7c9ca11520926da12d14
         with:
           directory: src/backend/
           framework: cloudformation,terraform
