@@ -351,22 +351,58 @@ def _is_go_zero_time(value: object) -> bool:
     return False
 
 
-def _ci_keys(mapping: dict[str, object]) -> dict[str, object]:
-    """Lowercase keys like OSV-Scanner's case-insensitive TOML decoder."""
-    return {key.lower(): value for key, value in mapping.items()}
+def _normalize_keys(
+    mapping: dict[str, object], context: str
+) -> tuple[dict[str, object], bool]:
+    """Lowercase keys like OSV's TOML decoder and flag case collisions."""
+    normalized: dict[str, object] = {}
+    originals: dict[str, str] = {}
+    has_collision = False
+    for key, value in mapping.items():
+        lowered = key.lower()
+        if lowered in originals:
+            print(
+                f"⚠️  {context}: case-colliding keys "
+                f"{originals[lowered]!r} and {key!r}; skipping",
+                file=sys.stderr,
+            )
+            has_collision = True
+            continue
+        originals[lowered] = key
+        normalized[lowered] = value
+    return normalized, has_collision
 
 
 def _read_suppressions(path: Path) -> list[dict[str, object]]:
-    """Return case-normalized ``IgnoredVulns`` entries from an OSV config."""
+    """Return case-normalized ``IgnoredVulns`` entries from an OSV config.
+
+    Case-colliding key variants reject the whole config rather than picking an
+    arbitrary precedence: OSV's BurntSushi/toml decoder does not guarantee
+    which wins, and skipping a colliding first entry could let a later active
+    duplicate bypass first-entry-wins semantics.
+    """
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as error:
         print(f"⚠️  Could not read {path.name}: {error}", file=sys.stderr)
         return []
-    entries = _ci_keys(data).get("ignoredvulns", [])
+    normalized_data, root_collision = _normalize_keys(data, "osv-scanner.toml root")
+    if root_collision:
+        return []
+    entries = normalized_data.get("ignoredvulns", [])
     if not isinstance(entries, list):
         return []
-    return [_ci_keys(entry) for entry in entries if isinstance(entry, dict)]
+    result: list[dict[str, object]] = []
+    for index, entry in enumerate(entries, start=1):
+        if not isinstance(entry, dict):
+            continue
+        normalized_entry, entry_collision = _normalize_keys(
+            entry, f"IgnoredVulns entry #{index}"
+        )
+        if entry_collision:
+            return []
+        result.append(normalized_entry)
+    return result
 
 
 def _valid_entry_id(entry: dict[str, object]) -> str | None:

@@ -251,6 +251,15 @@ class TestActivePipAuditIgnores:
             assert self._active(path, datetime(2027, 1, 1, tzinfo=UTC)) == []
 
     def test_case_insensitive_keys_match_osv_decoder(self, tmp_path: Path) -> None:
+        future = self._write(
+            tmp_path,
+            '[[ignoredvulns]]\nID = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "EffectiveUntil = 2099-01-01\n",
+        )
+        assert self._active(future, datetime(2027, 1, 1, tzinfo=UTC)) == [
+            "--ignore-vuln",
+            "GHSA-rr9w-vmjp-9cg9",
+        ]
         expired = self._write(
             tmp_path,
             '[[ignoredvulns]]\nID = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
@@ -258,33 +267,42 @@ class TestActivePipAuditIgnores:
         )
         assert self._active(expired, datetime(2027, 1, 1, tzinfo=UTC)) == []
 
-        future = self._write(
+    def test_case_colliding_entry_keys_reject_config(self, tmp_path: Path) -> None:
+        colliding = self._write(
             tmp_path,
             '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
-            "EFFECTIVEUNTIL = 2099-01-01\n",
+            "effectiveUntil = 2099-01-01\nEffectiveUntil = 2099-01-01\n",
         )
-        assert self._active(future, datetime(2027, 1, 1, tzinfo=UTC)) == [
-            "--ignore-vuln",
-            "GHSA-rr9w-vmjp-9cg9",
-        ]
+        assert self._active(colliding, datetime(2027, 1, 1, tzinfo=UTC)) == []
 
-    def test_case_variant_duplicates_last_value_wins(self, tmp_path: Path) -> None:
-        expired_last = self._write(
+        id_collision = self._write(
             tmp_path,
-            '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
-            "effectiveUntil = 2099-01-01\nEffectiveUntil = 2000-01-01\n",
+            '[[IgnoredVulns]]\nID = "GHSA-rr9w-vmjp-9cg9"\nid = "GHSA-rr9w-vmjp-9cg9"\n'
+            "reason = \"test\"\neffectiveUntil = 2099-01-01\n",
         )
-        assert self._active(expired_last, datetime(2027, 1, 1, tzinfo=UTC)) == []
+        assert self._active(id_collision, datetime(2027, 1, 1, tzinfo=UTC)) == []
 
-        future_last = self._write(
+    def test_colliding_first_entry_cannot_fall_through_to_active_duplicate(
+        self, tmp_path: Path
+    ) -> None:
+        path = self._write(
             tmp_path,
             '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
-            "EffectiveUntil = 2000-01-01\neffectiveUntil = 2099-01-01\n",
+            "effectiveUntil = 2000-01-01\nEffectiveUntil = 2000-01-01\n"
+            '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "effectiveUntil = 2099-01-01\n",
         )
-        assert self._active(future_last, datetime(2027, 1, 1, tzinfo=UTC)) == [
-            "--ignore-vuln",
-            "GHSA-rr9w-vmjp-9cg9",
-        ]
+        assert self._active(path, datetime(2027, 1, 1, tzinfo=UTC)) == []
+
+    def test_case_colliding_root_tables_reject_config(self, tmp_path: Path) -> None:
+        colliding = self._write(
+            tmp_path,
+            '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "effectiveUntil = 2099-01-01\n"
+            '[[ignoredvulns]]\nid = "GHSA-other-0000-0000"\nreason = "test"\n'
+            "effectiveUntil = 2099-01-01\n",
+        )
+        assert self._active(colliding, datetime(2027, 1, 1, tzinfo=UTC)) == []
 
     def test_any_suppression_id_is_forwarded_directly(self, tmp_path: Path) -> None:
         path = self._write(tmp_path, self._suppression("GHSA-other-0000-0000"))
