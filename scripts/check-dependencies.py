@@ -17,10 +17,11 @@ Usage:
     python scripts/check-dependencies.py [--manifests] [--security] [--outdated]
 
 Options:
-    --manifests  Check only that the two manifests agree
-    --security   Check only for security vulnerabilities
-    --outdated   Check only for outdated packages
-    (none)       Run all checks
+    --manifests             Check only that the two manifests agree
+    --security              Check only for security vulnerabilities
+    --outdated              Check only for outdated packages
+    --pip-audit-ignore-args Print active pip-audit --ignore-vuln arguments
+    (none)                  Run all checks
 """
 
 import argparse
@@ -29,6 +30,7 @@ import shlex
 import subprocess  # nosec: B404 - subprocess is needed for security scanning
 import sys
 import tomllib
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -50,6 +52,12 @@ MANIFEST_ALLOWLIST: dict[str, tuple[str, str]] = {
         "build-only tool, pinned in requirements.txt for build.yml",
     ),
 }
+
+#: Root OSV-Scanner config whose time-boxed suppressions also gate pip-audit.
+OSV_SUPPRESSIONS_FILE = "osv-scanner.toml"
+
+#: Advisory IDs allowed through the shell-split --pip-audit-ignore-args channel.
+_ADVISORY_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 
 #: Characters allowed in a PEP 508 distribution name. Used by the linear
 #: splitter below; no regex, so there is no backtracking to exploit.
@@ -284,13 +292,206 @@ def check_manifest_drift(
     return True
 
 
+def _local_utc_offset() -> timedelta:
+    """Return the process local timezone's offset (for year-1 edge cases)."""
+    return datetime.now().astimezone().utcoffset() or timedelta(0)
+
+
+def _local_to_utc(naive: datetime) -> datetime:
+    """Convert a naive local datetime to UTC, tolerating year-1 boundaries."""
+    try:
+        return naive.astimezone(UTC)
+    except (OverflowError, ValueError):
+        # Python's naive astimezone overflows at year 1 on some platforms.
+        try:
+            return (naive - _local_utc_offset()).replace(tzinfo=UTC)
+        except OverflowError:
+            if naive.year <= 2:
+                return datetime(1, 1, 1, tzinfo=UTC)
+            return datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
+
+
+def _expiry_instant(value: object) -> datetime | None:
+    """Convert a TOML date/datetime to an aware UTC instant.
+
+    Matches go-toml decoding into Go's ``time.Time``: dates and naive
+    datetimes use the process local timezone; offset datetimes keep their
+    instant (converted to UTC here).
+    """
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return _local_to_utc(value)
+        try:
+            return value.astimezone(UTC)
+        except (OverflowError, ValueError):
+            if value.year <= 2:
+                return datetime(1, 1, 1, tzinfo=UTC)
+            return datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
+    if isinstance(value, date):
+        naive = datetime(value.year, value.month, value.day)  # noqa: DTZ001
+        return _local_to_utc(naive)
+    return None
+
+
+def _is_go_zero_time(value: object) -> bool:
+    """Return True for Go's zero ``time.Time`` (treated as unset by OSV).
+
+    Checked before conversion: year-1 local dates can raise in ``astimezone``.
+    """
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            naive_zero = datetime(1, 1, 1)  # noqa: DTZ001
+            return value == naive_zero and _local_utc_offset() == timedelta(0)
+        try:
+            return value.astimezone(UTC) == datetime(1, 1, 1, tzinfo=UTC)
+        except (OverflowError, ValueError):
+            return False
+    if isinstance(value, date):
+        return value == date(1, 1, 1) and _local_utc_offset() == timedelta(0)
+    return False
+
+
+def _normalize_keys(
+    mapping: dict[str, object], context: str
+) -> tuple[dict[str, object], bool]:
+    """Lowercase keys like OSV's TOML decoder and flag case collisions."""
+    normalized: dict[str, object] = {}
+    originals: dict[str, str] = {}
+    has_collision = False
+    for key, value in mapping.items():
+        lowered = key.lower()
+        if lowered in originals:
+            print(
+                f"⚠️  {context}: case-colliding keys "
+                f"{originals[lowered]!r} and {key!r}; skipping",
+                file=sys.stderr,
+            )
+            has_collision = True
+            continue
+        originals[lowered] = key
+        normalized[lowered] = value
+    return normalized, has_collision
+
+
+def _read_suppressions(path: Path) -> list[dict[str, object]]:
+    """Return case-normalized ``IgnoredVulns`` entries from an OSV config.
+
+    Case-colliding key variants reject the whole config rather than picking an
+    arbitrary precedence: OSV's BurntSushi/toml decoder does not guarantee
+    which wins, and skipping a colliding first entry could let a later active
+    duplicate bypass first-entry-wins semantics.
+    """
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        print(f"⚠️  Could not read {path.name}: {error}", file=sys.stderr)
+        return []
+    normalized_data, root_collision = _normalize_keys(data, "osv-scanner.toml root")
+    if root_collision:
+        return []
+    entries = normalized_data.get("ignoredvulns", [])
+    if not isinstance(entries, list):
+        return []
+    result: list[dict[str, object]] = []
+    for index, entry in enumerate(entries, start=1):
+        if not isinstance(entry, dict):
+            continue
+        normalized_entry, entry_collision = _normalize_keys(
+            entry, f"IgnoredVulns entry #{index}"
+        )
+        if entry_collision:
+            return []
+        result.append(normalized_entry)
+    return result
+
+
+def _valid_entry_id(entry: dict[str, object]) -> str | None:
+    """Return a shell-safe advisory ID or warn and return None."""
+    entry_id = entry.get("id")
+    if isinstance(entry_id, str) and _ADVISORY_ID_RE.fullmatch(entry_id):
+        return entry_id
+    if entry_id:
+        print(
+            f"⚠️  Skipping OSV suppression with invalid id: {entry_id!r}",
+            file=sys.stderr,
+        )
+    return None
+
+
+def _expiry_value(entry: dict[str, object]) -> object | None:
+    """Pick the OSV-effective expiry: effectiveUntil, else legacy ignoreUntil."""
+    effective_until = entry.get("effectiveuntil")
+    ignore_until = entry.get("ignoreuntil")
+    if effective_until is not None and not _is_go_zero_time(effective_until):
+        return effective_until
+    if ignore_until is not None and not _is_go_zero_time(ignore_until):
+        return ignore_until
+    return None
+
+
+def _entry_is_active(
+    entry_id: str, entry: dict[str, object], current_time: datetime
+) -> bool:
+    """Return True while the entry is in effect (or has no expiry)."""
+    expiry_value = _expiry_value(entry)
+    if expiry_value is None:
+        return True
+    expiry = _expiry_instant(expiry_value)
+    if expiry is None:
+        print(
+            f"⚠️  {entry_id} has invalid expiry {expiry_value!r}; skipping",
+            file=sys.stderr,
+        )
+        return False
+    if expiry <= current_time:
+        print(
+            f"⚠️  {entry_id} suppression expired "
+            f"({expiry.isoformat()}); pip-audit will report it",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
+def active_pip_audit_ignores(
+    suppressions_path: Path | None = None, now: datetime | None = None
+) -> list[str]:
+    """Return pip-audit args for unexpired root OSV suppressions.
+
+    Mirrors OSV-Scanner's ignore semantics: only the first entry for a given
+    advisory ID counts, ``effectiveUntil`` takes precedence over the
+    deprecated ``ignoreUntil`` (Go zero times count as unset), expiry is an
+    instant comparison (active only while strictly after now), and a missing
+    expiry is non-expiring. Each entry's advisory ID is forwarded directly
+    (pip-audit accepts OSV/GHSA aliases), so pip-audit ignores expire and
+    disappear with the OSV entry.
+    """
+    path = suppressions_path or REPO_ROOT / OSV_SUPPRESSIONS_FILE
+    current_time = (now or datetime.now(UTC)).astimezone(UTC)
+    args: list[str] = []
+    seen_ids: set[str] = set()
+    for entry in _read_suppressions(path):
+        entry_id = _valid_entry_id(entry)
+        if entry_id is None:
+            continue
+        if entry_id in seen_ids:
+            # OSV-Scanner only honors the first ignore entry for a given ID.
+            continue
+        seen_ids.add(entry_id)
+        if _entry_is_active(entry_id, entry, current_time):
+            args.extend(["--ignore-vuln", entry_id])
+    return args
+
+
 def check_python_security():
     """Check Python dependencies for known vulnerabilities."""
     print("\n📦 Python Security Check (pip-audit)")
-    return run_command(
-        "pip-audit --requirement=requirements.txt --desc",
-        description="Scanning Python dependencies for CVEs",
-    )
+    # Time-boxed pip-audit ignores are derived from the root osv-scanner.toml
+    # entries' IDs and expiry timestamps, so build.yml and this script match
+    # OSV-Scanner's expiry semantics.
+    command = ["pip-audit", "--requirement=requirements.txt", "--desc"]
+    command.extend(active_pip_audit_ignores())
+    return run_command(command, description="Scanning Python dependencies for CVEs")
 
 
 def check_python_outdated():
@@ -334,49 +535,23 @@ def check_node_outdated():
     )
 
 
-def main():
-    parser = argparse.ArgumentParser(
-        description="Check dependencies for manifest drift, security issues and updates"
-    )
-    parser.add_argument(
-        "--manifests",
-        action="store_true",
-        help="Check only that requirements.txt and pyproject.toml agree",
-    )
-    parser.add_argument(
-        "--security",
-        action="store_true",
-        help="Check only for security vulnerabilities",
-    )
-    parser.add_argument(
-        "--outdated", action="store_true", help="Check only for outdated packages"
-    )
-    parser.add_argument(
-        "--ci", action="store_true", help="CI mode - fail on any finding (exit code 1)"
-    )
-
-    args = parser.parse_args()
-
-    # No mode flag means "run everything"; otherwise run exactly what was asked.
+def _selected_checks(args: argparse.Namespace) -> list[tuple[str, bool]]:
+    """Run the checks selected by the CLI mode flags."""
     explicit_mode = args.manifests or args.security or args.outdated
-    run_manifests = args.manifests or not explicit_mode
-    run_security = args.security or not explicit_mode
-    run_outdated = args.outdated or not explicit_mode
-
-    results = []
-
-    if run_manifests:
+    results: list[tuple[str, bool]] = []
+    if args.manifests or not explicit_mode:
         results.append(("Manifest drift", check_manifest_drift()))
-
-    if run_security:
+    if args.security or not explicit_mode:
         results.append(("Python Security", check_python_security()))
         results.append(("Node.js Security", check_node_security()))
-
-    if run_outdated:
+    if args.outdated or not explicit_mode:
         results.append(("Python Outdated", check_python_outdated()))
         results.append(("Node.js Outdated", check_node_outdated()))
+    return results
 
-    # Summary
+
+def _print_summary(results: list[tuple[str, bool]]) -> bool:
+    """Print the check summary and return whether every check passed."""
     print("\n" + "=" * 60)
     print("📋 SUMMARY")
     print("=" * 60)
@@ -394,13 +569,47 @@ def main():
     print("  - Use: pip-review --local --auto  (to auto-update Python)")
     print("  - Use: npm update  (to update Node.js packages)")
     print("  - Use: ncu -u && npm install  (for major Node.js updates)")
+    return all_passed
 
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Check dependencies for manifest drift, security issues and updates"
+    )
+    parser.add_argument(
+        "--manifests",
+        action="store_true",
+        help="Check only that requirements.txt and pyproject.toml agree",
+    )
+    parser.add_argument(
+        "--security",
+        action="store_true",
+        help="Check only for security vulnerabilities",
+    )
+    parser.add_argument(
+        "--outdated", action="store_true", help="Check only for outdated packages"
+    )
+    parser.add_argument(
+        "--pip-audit-ignore-args",
+        action="store_true",
+        help="Print active pip-audit --ignore-vuln arguments and exit",
+    )
+    parser.add_argument(
+        "--ci", action="store_true", help="CI mode - fail on any finding (exit code 1)"
+    )
+
+    args = parser.parse_args()
+
+    if args.pip_audit_ignore_args:
+        print(" ".join(active_pip_audit_ignores()))
+        return 0
+
+    all_passed = _print_summary(_selected_checks(args))
     # `--manifests` is a correctness gate: drift is always a bug, so it exits
     # non-zero whenever it was explicitly requested, with or without --ci.
     # Other modes stay informational locally and only gate under --ci.
     if not all_passed and (args.ci or args.manifests):
-        sys.exit(1)
-
+        return 1
     return 0
 
 

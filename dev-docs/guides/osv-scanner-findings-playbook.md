@@ -14,7 +14,7 @@
 
 Both surfaces must point at the **same scanner engine version**. Bump them together: when the GitHub Action sub-action SHA changes (typically via Dependabot PR), also update the pre-commit hook `rev` in the same PR, and vice-versa.
 
-When the GitHub Action bumped, also check the `google/osv-scanner` (CLI repo) tag matching the Docker image tag the action uses (e.g. action docker image `v2.3.8` ↔ CLI tag `v2.3.8`). They are separate repos and are not version-locked; mismatched versions produce subtle drift between local and CI results.
+When the GitHub Action bumped, also check the `google/osv-scanner` (CLI repo) tag matching the Docker image tag the action uses (e.g. action docker image `v2.7.1` ↔ CLI tag `v2.7.1`). They are separate repos and are not version-locked; mismatched versions produce subtle drift between local and CI results.
 
 ---
 
@@ -32,7 +32,7 @@ pillow>=12.3.0   → No issues found
 Mitigations, in order of preference:
 
 1. **Pin security-relevant Python deps exactly** (`requests==2.34.2`, `pyinstaller==6.22.3` already do this). Exact pins give OSV-Scanner something to check.
-2. **Audit the interpreter that actually runs the app**, not the manifest: `.venv/bin/python -m pip_audit` (or a venv-local `pip-audit`). The 2026-10-24 sweep found `.venv` still carrying `pillow 12.2.0` while both scanner surfaces reported clean.
+2. **Audit the interpreter that actually runs the app**, not the manifest: `.venv/bin/python -m pip_audit $(.venv/bin/python scripts/check-dependencies.py --pip-audit-ignore-args)` (or a venv-local `pip-audit` with the same active ignore flags). The 2026-10-24 sweep found `.venv` still carrying `pillow 12.2.0` while both scanner surfaces reported clean.
 3. **Watch the third-party dashboards** (Aikido, Dependabot security alerts) for ecosystems we only floor. They resolve real installs and caught this class of finding first.
 
 Do not read "OSV-Scanner is green" as "the dependency set is clean" for floored Python packages.
@@ -106,17 +106,18 @@ Place `osv-scanner.toml` in the directory the scanner is invoked from (the repo 
 [[IgnoredVulns]]
 id = "GHSA-xxxx-xxxx-xxxx"
 reason = "<one-sentence justification, named attack surface and why it doesn't apply>"
-ignoreUntil = 2026-10-31   # YYYY-MM-DD — required by repo policy; absence is a smell
+effectiveUntil = 2026-10-31   # YYYY-MM-DD or RFC 3339 timestamp; required by repo policy
 ```
 
 Rules for suppression entries:
 
-- **Always set `ignoreUntil`.** Open-ended suppressions accrete. Default to a 30-day window; revisit before expiry.
+- **Always set `effectiveUntil`.** Open-ended suppressions accrete. Default to a 30-day window; revisit before expiry. OSV-Scanner v2.7+ deprecates `ignoreUntil` in favor of `effectiveUntil`; the pip-audit wrapper reads `effectiveUntil` first and falls back to `ignoreUntil`. Date-only values expire at local midnight, timestamps compare as instants, and a missing expiry is non-expiring in OSV (so the wrapper mirrors that too — do not omit it).
 - **Always write a specific `reason`.** Not "doesn't apply" — name the code path, attack surface, or usage restriction that makes it non-exploitable.
 - **Re-evaluate on each Dependabot bump.** Often a parent update silently fixes the underlying advisory and the suppression can be deleted.
+- **Keep pip-audit in step.** `build.yml` and `scripts/check-dependencies.py` derive their pip-audit `--ignore-vuln` flags from each entry's ID and expiry in `osv-scanner.toml` (first entry wins for duplicate IDs, matching OSV); delete or refresh the entry to clear or extend every surface.
 - **Track the change.** Adding or removing a suppression is a security-policy change: record it in `dev-docs/backlog/maintenance-log.md` with the advisory ID, affected range, and rationale. Use `CHANGELOG.md` only when the change is user-visible, per the [AGENTS.md Changelog Rule](../../AGENTS.md#changelog-rule).
 
-When the suppression expires, either re-justify with a fresh `ignoreUntil` and updated reasoning, or move to option 1/2/3 if upstream has since shipped a fix.
+When the suppression expires, either re-justify with a fresh `effectiveUntil` and updated reasoning, or move to option 1/2/3 if upstream has since shipped a fix.
 
 ---
 
@@ -135,4 +136,4 @@ When the suppression expires, either re-justify with a fresh `ignoreUntil` and u
 - **Flipping `fail-on-vuln: false` at the sub-action layer** — the sub-action doesn't accept this input; setting it is a no-op that pretends to be a fix. The reusable workflow (`osv-scanner-reusable.yml`) does accept it, but disabling failure-on-findings repo-wide violates the policy above.
 - **Adding `|| true` to the OSV step in `security.yml`** — same problem, more obvious.
 - **Pinning a vulnerable version "for stability"** then ignoring OSV findings on it — that's how PR #58's failure was born. Pins are not a security tool; if you pin, you inherit the responsibility to track advisories on the pinned version.
-- **Suppression files without `ignoreUntil` or with boilerplate reasons** — these become invisible permanent debt. Every entry should have an owner and an expiry.
+- **Suppression files without `effectiveUntil` (or legacy `ignoreUntil`) or with boilerplate reasons** — these become invisible permanent debt. Every entry should have an owner and an expiry.

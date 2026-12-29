@@ -171,7 +171,21 @@ jobs:
         # looking like a clean audit. The frozen file is fully pinned, so
         # --no-deps --disable-pip audit exactly the captured versions without
         # pip-audit re-resolving or reinstalling packages.
-        "${AUDIT_PY}" -m pip_audit -r "${RUNNER_TEMP}/frozen.txt" --strict --no-deps --disable-pip
+        #
+        # Time-boxed Pillow advisory GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940
+        # (no fixed release yet; unreachable ImageMath path) is suppressed by
+        # the root osv-scanner.toml entry. Derive the pip-audit flag from that
+        # file's expiry (effectiveUntil, or legacy ignoreUntil) so it expires
+        # with the OSV suppression and disappears when the entry is deleted.
+        # IDs are strictly validated before shell splitting.
+        PIP_AUDIT_IGNORES="$(python scripts/check-dependencies.py --pip-audit-ignore-args)"
+        if [[ -n "${PIP_AUDIT_IGNORES}" ]]; then
+          read -r -a PIP_AUDIT_IGNORE_ARGS <<< "${PIP_AUDIT_IGNORES}"
+        else
+          PIP_AUDIT_IGNORE_ARGS=()
+        fi
+        "${AUDIT_PY}" -m pip_audit -r "${RUNNER_TEMP}/frozen.txt" --strict --no-deps --disable-pip \
+          "${PIP_AUDIT_IGNORE_ARGS[@]}"
 
     - name: Validate icon assets
       if: env.SKIP_BUILD != 'true'

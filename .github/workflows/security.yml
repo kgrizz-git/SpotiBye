@@ -22,9 +22,11 @@ on:
       # (including Dependabot github-actions PRs) gets the zizmor check.
       - '.github/workflows/**'
       - '.github/actions/**'
-      # Scanned config (dependabot.yml) and the pinned Semgrep image, so a
-      # cooldown change or an image bump runs the scan before merge.
+      # Scanned config (dependabot.yml), OSV suppressions, and the pinned
+      # Semgrep image, so a cooldown, suppression, or image change runs the
+      # scan before merge.
       - '.github/dependabot.yml'
+      - 'osv-scanner.toml'
       - '.github/docker/**'
   # Weekly security scan on main branch
   schedule:
@@ -142,7 +144,7 @@ jobs:
           # This sub-action always exits non-zero when vulns are found (no
           # fail-on-vuln knob at this layer; the reusable workflow offers one).
           # Keep a per-directory osv-scanner.toml with [[IgnoredVulns]] entries
-          # (each carrying a reason + ignoreUntil expiry) for advisories that
+          # (each carrying a reason + effectiveUntil expiry) for advisories that
           # land in unpatchable transitive deps, rather than suppressing the
           # step. SARIF results are still uploaded to Code Scanning either way.
           scan-args: |-

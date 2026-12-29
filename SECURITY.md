@@ -230,7 +230,8 @@ python scripts/check-dependencies.py --ci          # blocking exit code for ever
 For the environment you are actually running, audit the interpreter rather than the manifest:
 
 ```bash
-.venv/bin/python -m pip_audit    # installed packages, not a hypothetical resolution
+# Splice in the active time-boxed suppressions from osv-scanner.toml:
+.venv/bin/python -m pip_audit $(.venv/bin/python scripts/check-dependencies.py --pip-audit-ignore-args)
 ```
 
 ## Local Dependency Checking
@@ -262,8 +263,12 @@ python scripts/check-dependencies.py --ci
 osv-scanner scan source -r .
 
 # Legacy per-ecosystem security scans (still used by check-dependencies.py)
-# Python security vulnerabilities
-pip-audit --requirement=requirements.txt
+# Python security vulnerabilities — the wrapper applies active osv-scanner.toml
+# time-boxed ignores automatically:
+python scripts/check-dependencies.py --security
+
+# If invoking pip-audit directly, splice in the same active ignore flags:
+pip-audit --requirement=requirements.txt $(python scripts/check-dependencies.py --pip-audit-ignore-args)
 
 # Python outdated packages
 pip-review --local
