@@ -351,17 +351,22 @@ def _is_go_zero_time(value: object) -> bool:
     return False
 
 
+def _ci_keys(mapping: dict[str, object]) -> dict[str, object]:
+    """Lowercase keys like OSV-Scanner's case-insensitive TOML decoder."""
+    return {key.lower(): value for key, value in mapping.items()}
+
+
 def _read_suppressions(path: Path) -> list[dict[str, object]]:
-    """Return raw ``IgnoredVulns`` dict entries from an OSV config file."""
+    """Return case-normalized ``IgnoredVulns`` entries from an OSV config."""
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as error:
         print(f"⚠️  Could not read {path.name}: {error}", file=sys.stderr)
         return []
-    entries = data.get("IgnoredVulns", [])
+    entries = _ci_keys(data).get("ignoredvulns", [])
     if not isinstance(entries, list):
         return []
-    return [entry for entry in entries if isinstance(entry, dict)]
+    return [_ci_keys(entry) for entry in entries if isinstance(entry, dict)]
 
 
 def _valid_entry_id(entry: dict[str, object]) -> str | None:
@@ -379,8 +384,8 @@ def _valid_entry_id(entry: dict[str, object]) -> str | None:
 
 def _expiry_value(entry: dict[str, object]) -> object | None:
     """Pick the OSV-effective expiry: effectiveUntil, else legacy ignoreUntil."""
-    effective_until = entry.get("effectiveUntil")
-    ignore_until = entry.get("ignoreUntil")
+    effective_until = entry.get("effectiveuntil")
+    ignore_until = entry.get("ignoreuntil")
     if effective_until is not None and not _is_go_zero_time(effective_until):
         return effective_until
     if ignore_until is not None and not _is_go_zero_time(ignore_until):

@@ -250,6 +250,42 @@ class TestActivePipAuditIgnores:
         ):
             assert self._active(path, datetime(2027, 1, 1, tzinfo=UTC)) == []
 
+    def test_case_insensitive_keys_match_osv_decoder(self, tmp_path: Path) -> None:
+        expired = self._write(
+            tmp_path,
+            '[[ignoredvulns]]\nID = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "EffectiveUntil = 2000-01-01\n",
+        )
+        assert self._active(expired, datetime(2027, 1, 1, tzinfo=UTC)) == []
+
+        future = self._write(
+            tmp_path,
+            '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "EFFECTIVEUNTIL = 2099-01-01\n",
+        )
+        assert self._active(future, datetime(2027, 1, 1, tzinfo=UTC)) == [
+            "--ignore-vuln",
+            "GHSA-rr9w-vmjp-9cg9",
+        ]
+
+    def test_case_variant_duplicates_last_value_wins(self, tmp_path: Path) -> None:
+        expired_last = self._write(
+            tmp_path,
+            '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "effectiveUntil = 2099-01-01\nEffectiveUntil = 2000-01-01\n",
+        )
+        assert self._active(expired_last, datetime(2027, 1, 1, tzinfo=UTC)) == []
+
+        future_last = self._write(
+            tmp_path,
+            '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "EffectiveUntil = 2000-01-01\neffectiveUntil = 2099-01-01\n",
+        )
+        assert self._active(future_last, datetime(2027, 1, 1, tzinfo=UTC)) == [
+            "--ignore-vuln",
+            "GHSA-rr9w-vmjp-9cg9",
+        ]
+
     def test_any_suppression_id_is_forwarded_directly(self, tmp_path: Path) -> None:
         path = self._write(tmp_path, self._suppression("GHSA-other-0000-0000"))
         assert self._active(path, datetime(2027, 1, 1, tzinfo=UTC)) == [
