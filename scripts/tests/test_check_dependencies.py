@@ -53,10 +53,8 @@ class TestMainReturnValue:
     def test_ci_mode_returns_zero_when_all_pass(self) -> None:
         assert _run_main("--ci", all_pass=True) == 0
 
-    def test_ci_mode_exits_one_when_checks_fail(self) -> None:
-        with pytest.raises(SystemExit) as exc_info:
-            _run_main("--ci", all_pass=False)
-        assert exc_info.value.code == 1
+    def test_ci_mode_returns_one_when_checks_fail(self) -> None:
+        assert _run_main("--ci", all_pass=False) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -614,7 +612,7 @@ class TestManifestsFlag:
         drift.assert_called_once()
         other.assert_not_called()
 
-    def test_ci_mode_exits_one_on_drift(self) -> None:
+    def test_ci_mode_returns_one_on_drift(self) -> None:
         with mock.patch.multiple(
             _mod,
             check_manifest_drift=mock.Mock(return_value=False),
@@ -626,11 +624,9 @@ class TestManifestsFlag:
             with mock.patch(
                 "sys.argv", ["check-dependencies.py", "--manifests", "--ci"]
             ):
-                with pytest.raises(SystemExit) as exc_info:
-                    _mod.main()
-        assert exc_info.value.code == 1
+                assert _mod.main() == 1
 
-    def test_manifests_exits_one_on_drift_without_ci(self) -> None:
+    def test_manifests_returns_one_on_drift_without_ci(self) -> None:
         """Regression: the wired callers pass no --ci, so drift must still gate."""
         with mock.patch.multiple(
             _mod,
@@ -641,9 +637,7 @@ class TestManifestsFlag:
             check_node_outdated=mock.Mock(return_value=True),
         ):
             with mock.patch("sys.argv", ["check-dependencies.py", "--manifests"]):
-                with pytest.raises(SystemExit) as exc_info:
-                    _mod.main()
-        assert exc_info.value.code == 1
+                assert _mod.main() == 1
 
     def test_manifests_returns_zero_when_manifests_agree(self) -> None:
         with mock.patch.multiple(

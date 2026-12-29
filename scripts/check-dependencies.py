@@ -328,7 +328,8 @@ def _expiry_instant(value: object) -> datetime | None:
                 return datetime(1, 1, 1, tzinfo=UTC)
             return datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
     if isinstance(value, date):
-        return _local_to_utc(datetime(value.year, value.month, value.day))
+        naive = datetime(value.year, value.month, value.day)  # noqa: DTZ001
+        return _local_to_utc(naive)
     return None
 
 
@@ -339,7 +340,8 @@ def _is_go_zero_time(value: object) -> bool:
     """
     if isinstance(value, datetime):
         if value.tzinfo is None:
-            return value == datetime(1, 1, 1) and _local_utc_offset() == timedelta(0)
+            naive_zero = datetime(1, 1, 1)  # noqa: DTZ001
+            return value == naive_zero and _local_utc_offset() == timedelta(0)
         try:
             return value.astimezone(UTC) == datetime(1, 1, 1, tzinfo=UTC)
         except (OverflowError, ValueError):
@@ -347,6 +349,67 @@ def _is_go_zero_time(value: object) -> bool:
     if isinstance(value, date):
         return value == date(1, 1, 1) and _local_utc_offset() == timedelta(0)
     return False
+
+
+def _read_suppressions(path: Path) -> list[dict[str, object]]:
+    """Return raw ``IgnoredVulns`` dict entries from an OSV config file."""
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        print(f"⚠️  Could not read {path.name}: {error}", file=sys.stderr)
+        return []
+    entries = data.get("IgnoredVulns", [])
+    if not isinstance(entries, list):
+        return []
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
+def _valid_entry_id(entry: dict[str, object]) -> str | None:
+    """Return a shell-safe advisory ID or warn and return None."""
+    entry_id = entry.get("id")
+    if isinstance(entry_id, str) and _ADVISORY_ID_RE.fullmatch(entry_id):
+        return entry_id
+    if entry_id:
+        print(
+            f"⚠️  Skipping OSV suppression with invalid id: {entry_id!r}",
+            file=sys.stderr,
+        )
+    return None
+
+
+def _expiry_value(entry: dict[str, object]) -> object | None:
+    """Pick the OSV-effective expiry: effectiveUntil, else legacy ignoreUntil."""
+    effective_until = entry.get("effectiveUntil")
+    ignore_until = entry.get("ignoreUntil")
+    if effective_until is not None and not _is_go_zero_time(effective_until):
+        return effective_until
+    if ignore_until is not None and not _is_go_zero_time(ignore_until):
+        return ignore_until
+    return None
+
+
+def _entry_is_active(
+    entry_id: str, entry: dict[str, object], current_time: datetime
+) -> bool:
+    """Return True while the entry is in effect (or has no expiry)."""
+    expiry_value = _expiry_value(entry)
+    if expiry_value is None:
+        return True
+    expiry = _expiry_instant(expiry_value)
+    if expiry is None:
+        print(
+            f"⚠️  {entry_id} has invalid expiry {expiry_value!r}; skipping",
+            file=sys.stderr,
+        )
+        return False
+    if expiry <= current_time:
+        print(
+            f"⚠️  {entry_id} suppression expired "
+            f"({expiry.isoformat()}); pip-audit will report it",
+            file=sys.stderr,
+        )
+        return False
+    return True
 
 
 def active_pip_audit_ignores(
@@ -358,63 +421,24 @@ def active_pip_audit_ignores(
     advisory ID counts, ``effectiveUntil`` takes precedence over the
     deprecated ``ignoreUntil`` (Go zero times count as unset), expiry is an
     instant comparison (active only while strictly after now), and a missing
-    expiry is non-expiring. Each
-    entry's advisory ID is forwarded directly (pip-audit accepts OSV/GHSA
-    aliases), so pip-audit ignores expire and disappear with the OSV entry.
+    expiry is non-expiring. Each entry's advisory ID is forwarded directly
+    (pip-audit accepts OSV/GHSA aliases), so pip-audit ignores expire and
+    disappear with the OSV entry.
     """
     path = suppressions_path or REPO_ROOT / OSV_SUPPRESSIONS_FILE
     current_time = (now or datetime.now(UTC)).astimezone(UTC)
-    try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as error:
-        print(f"⚠️  Could not read {path.name}: {error}", file=sys.stderr)
-        return []
-
-    entries = data.get("IgnoredVulns", [])
-    if not isinstance(entries, list):
-        return []
     args: list[str] = []
     seen_ids: set[str] = set()
-    for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        entry_id = entry.get("id")
-        if not isinstance(entry_id, str) or not _ADVISORY_ID_RE.fullmatch(entry_id):
-            if entry_id:
-                print(
-                    f"⚠️  Skipping OSV suppression with invalid id: {entry_id!r}",
-                    file=sys.stderr,
-                )
+    for entry in _read_suppressions(path):
+        entry_id = _valid_entry_id(entry)
+        if entry_id is None:
             continue
         if entry_id in seen_ids:
             # OSV-Scanner only honors the first ignore entry for a given ID.
             continue
         seen_ids.add(entry_id)
-
-        effective_until = entry.get("effectiveUntil")
-        ignore_until = entry.get("ignoreUntil")
-        if effective_until is not None and not _is_go_zero_time(effective_until):
-            expiry_value = effective_until
-        elif ignore_until is not None and not _is_go_zero_time(ignore_until):
-            expiry_value = ignore_until
-        else:
-            expiry_value = None
-        if expiry_value is not None:
-            expiry = _expiry_instant(expiry_value)
-            if expiry is None:
-                print(
-                    f"⚠️  {entry_id} has invalid expiry {expiry_value!r}; skipping",
-                    file=sys.stderr,
-                )
-                continue
-            if not expiry > current_time:
-                print(
-                    f"⚠️  {entry_id} suppression expired "
-                    f"({expiry.isoformat()}); pip-audit will report it",
-                    file=sys.stderr,
-                )
-                continue
-        args.extend(["--ignore-vuln", entry_id])
+        if _entry_is_active(entry_id, entry, current_time):
+            args.extend(["--ignore-vuln", entry_id])
     return args
 
 
@@ -470,7 +494,44 @@ def check_node_outdated():
     )
 
 
-def main():
+def _selected_checks(args: argparse.Namespace) -> list[tuple[str, bool]]:
+    """Run the checks selected by the CLI mode flags."""
+    explicit_mode = args.manifests or args.security or args.outdated
+    results: list[tuple[str, bool]] = []
+    if args.manifests or not explicit_mode:
+        results.append(("Manifest drift", check_manifest_drift()))
+    if args.security or not explicit_mode:
+        results.append(("Python Security", check_python_security()))
+        results.append(("Node.js Security", check_node_security()))
+    if args.outdated or not explicit_mode:
+        results.append(("Python Outdated", check_python_outdated()))
+        results.append(("Node.js Outdated", check_node_outdated()))
+    return results
+
+
+def _print_summary(results: list[tuple[str, bool]]) -> bool:
+    """Print the check summary and return whether every check passed."""
+    print("\n" + "=" * 60)
+    print("📋 SUMMARY")
+    print("=" * 60)
+
+    all_passed = True
+    for name, passed in results:
+        status = "✅ PASS" if passed else "❌ FAIL"
+        print(f"  {status} - {name}")
+        if not passed:
+            all_passed = False
+
+    print("\n💡 Tips:")
+    print("  - Security issues should be fixed immediately")
+    print("  - Outdated packages: review changelogs before updating")
+    print("  - Use: pip-review --local --auto  (to auto-update Python)")
+    print("  - Use: npm update  (to update Node.js packages)")
+    print("  - Use: ncu -u && npm install  (for major Node.js updates)")
+    return all_passed
+
+
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="Check dependencies for manifest drift, security issues and updates"
     )
@@ -502,50 +563,12 @@ def main():
         print(" ".join(active_pip_audit_ignores()))
         return 0
 
-    # No mode flag means "run everything"; otherwise run exactly what was asked.
-    explicit_mode = args.manifests or args.security or args.outdated
-    run_manifests = args.manifests or not explicit_mode
-    run_security = args.security or not explicit_mode
-    run_outdated = args.outdated or not explicit_mode
-
-    results = []
-
-    if run_manifests:
-        results.append(("Manifest drift", check_manifest_drift()))
-
-    if run_security:
-        results.append(("Python Security", check_python_security()))
-        results.append(("Node.js Security", check_node_security()))
-
-    if run_outdated:
-        results.append(("Python Outdated", check_python_outdated()))
-        results.append(("Node.js Outdated", check_node_outdated()))
-
-    # Summary
-    print("\n" + "=" * 60)
-    print("📋 SUMMARY")
-    print("=" * 60)
-
-    all_passed = True
-    for name, passed in results:
-        status = "✅ PASS" if passed else "❌ FAIL"
-        print(f"  {status} - {name}")
-        if not passed:
-            all_passed = False
-
-    print("\n💡 Tips:")
-    print("  - Security issues should be fixed immediately")
-    print("  - Outdated packages: review changelogs before updating")
-    print("  - Use: pip-review --local --auto  (to auto-update Python)")
-    print("  - Use: npm update  (to update Node.js packages)")
-    print("  - Use: ncu -u && npm install  (for major Node.js updates)")
-
+    all_passed = _print_summary(_selected_checks(args))
     # `--manifests` is a correctness gate: drift is always a bug, so it exits
     # non-zero whenever it was explicitly requested, with or without --ci.
     # Other modes stay informational locally and only gate under --ci.
     if not all_passed and (args.ci or args.manifests):
-        sys.exit(1)
-
+        return 1
     return 0
 
 
