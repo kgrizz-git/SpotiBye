@@ -171,7 +171,14 @@ jobs:
         # looking like a clean audit. The frozen file is fully pinned, so
         # --no-deps --disable-pip audit exactly the captured versions without
         # pip-audit re-resolving or reinstalling packages.
-        "${AUDIT_PY}" -m pip_audit -r "${RUNNER_TEMP}/frozen.txt" --strict --no-deps --disable-pip
+        #
+        # --ignore-vuln CVE-2026-137940: Pillow 13.0.0's ImageMath divide/modulo
+        # overflow (GHSA-rr9w-vmjp-9cg9) has no fixed release yet and is
+        # unreachable (nothing imports PIL.ImageMath). Mirrors the time-boxed
+        # root osv-scanner.toml suppression (ignoreUntil 2027-01-27); remove
+        # both once a patched Pillow ships.
+        "${AUDIT_PY}" -m pip_audit -r "${RUNNER_TEMP}/frozen.txt" --strict --no-deps --disable-pip \
+          --ignore-vuln CVE-2026-137940
 
     - name: Validate icon assets
       if: env.SKIP_BUILD != 'true'

@@ -287,8 +287,12 @@ def check_manifest_drift(
 def check_python_security():
     """Check Python dependencies for known vulnerabilities."""
     print("\n📦 Python Security Check (pip-audit)")
+    # --ignore-vuln CVE-2026-137940 mirrors the time-boxed root
+    # osv-scanner.toml suppression and build.yml pip-audit ignore for Pillow
+    # 13.0.0's unreachable ImageMath advisory. Remove once a fix ships.
     return run_command(
-        "pip-audit --requirement=requirements.txt --desc",
+        "pip-audit --requirement=requirements.txt --desc "
+        "--ignore-vuln CVE-2026-137940",
         description="Scanning Python dependencies for CVEs",
     )
 

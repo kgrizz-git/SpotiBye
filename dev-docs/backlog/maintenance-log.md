@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-28 — Scheduled OSV findings cleared (hono, docutils, Pillow suppression)
+
+PR: n/a — branch fix reviewed before PR creation
+Scope: `requirements.txt`, `pyproject.toml`, `src/backend/package.json`, `src/backend/package-lock.json`, `osv-scanner.toml`, `.github/workflows/build.yml`, `scripts/check-dependencies.py`, `CHANGELOG.md`
+The 2026-12-26 scheduled Security Scan (run 51926007978) failed in OSV-Scanner on hono 4.13.23 (GHSA-fchq-xxfc-3c5m, fixed 4.13.26; AWS Lambda adapter path confusion only, not reachable from the Cloudflare Worker), docutils 0.9.1 (GHSA-c3cf-rq9c-2hg9, GHSA-v94f-35v7-v735, fixed 0.23.1; OSV resolves Kivy's unpinned transitive to the oldest version, while `.venv` had 0.23), and pillow 13.0.0 (GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940, no fixed release). Bumped hono to 4.13.28 (same change as Dependabot PR #85) and pinned `docutils==0.23.2` directly in both Python manifests. Pillow's ImageMath integer divide/modulo advisory is unreachable: nothing in the repo or Kivy/KivyMD imports `PIL.ImageMath` or divides/modulos a mode-I image, so a root `osv-scanner.toml` suppression is added with `ignoreUntil = 2027-01-27`, and both `build.yml`'s bundled-closure pip-audit and the ad-hoc `scripts/check-dependencies.py --security` pip-audit ignore `CVE-2026-137940` until a fix ships. Verified with local `osv-scanner scan source -r .`, `npm audit`, backend build/lint/test:run, and `scripts/verify-all.sh`.
+
 ## 2026-12-07 — Weekly Security Scan moves from Monday to Saturday
 
 PR: #80
