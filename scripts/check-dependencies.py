@@ -30,7 +30,7 @@ import shlex
 import subprocess  # nosec: B404 - subprocess is needed for security scanning
 import sys
 import tomllib
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -55,6 +55,9 @@ MANIFEST_ALLOWLIST: dict[str, tuple[str, str]] = {
 
 #: Root OSV-Scanner config whose time-boxed suppressions also gate pip-audit.
 OSV_SUPPRESSIONS_FILE = "osv-scanner.toml"
+
+#: Advisory IDs allowed through the shell-split --pip-audit-ignore-args channel.
+_ADVISORY_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 
 #: Characters allowed in a PEP 508 distribution name. Used by the linear
 #: splitter below; no regex, so there is no backtracking to exploit.
@@ -289,19 +292,78 @@ def check_manifest_drift(
     return True
 
 
+def _local_utc_offset() -> timedelta:
+    """Return the process local timezone's offset (for year-1 edge cases)."""
+    return datetime.now().astimezone().utcoffset() or timedelta(0)
+
+
+def _local_to_utc(naive: datetime) -> datetime:
+    """Convert a naive local datetime to UTC, tolerating year-1 boundaries."""
+    try:
+        return naive.astimezone(UTC)
+    except (OverflowError, ValueError):
+        # Python's naive astimezone overflows at year 1 on some platforms.
+        try:
+            return (naive - _local_utc_offset()).replace(tzinfo=UTC)
+        except OverflowError:
+            if naive.year <= 2:
+                return datetime(1, 1, 1, tzinfo=UTC)
+            return datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
+
+
+def _expiry_instant(value: object) -> datetime | None:
+    """Convert a TOML date/datetime to an aware UTC instant.
+
+    Matches go-toml decoding into Go's ``time.Time``: dates and naive
+    datetimes use the process local timezone; offset datetimes keep their
+    instant (converted to UTC here).
+    """
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return _local_to_utc(value)
+        try:
+            return value.astimezone(UTC)
+        except (OverflowError, ValueError):
+            if value.year <= 2:
+                return datetime(1, 1, 1, tzinfo=UTC)
+            return datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
+    if isinstance(value, date):
+        return _local_to_utc(datetime(value.year, value.month, value.day))
+    return None
+
+
+def _is_go_zero_time(value: object) -> bool:
+    """Return True for Go's zero ``time.Time`` (treated as unset by OSV).
+
+    Checked before conversion: year-1 local dates can raise in ``astimezone``.
+    """
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value == datetime(1, 1, 1) and _local_utc_offset() == timedelta(0)
+        try:
+            return value.astimezone(UTC) == datetime(1, 1, 1, tzinfo=UTC)
+        except (OverflowError, ValueError):
+            return False
+    if isinstance(value, date):
+        return value == date(1, 1, 1) and _local_utc_offset() == timedelta(0)
+    return False
+
+
 def active_pip_audit_ignores(
-    suppressions_path: Path | None = None, today: date | None = None
+    suppressions_path: Path | None = None, now: datetime | None = None
 ) -> list[str]:
     """Return pip-audit args for unexpired root OSV suppressions.
 
-    Reading ``osv-scanner.toml`` keeps the pip-audit ignores from outliving
-    the OSV suppression: each entry's advisory ID is forwarded directly
-    (pip-audit accepts OSV/GHSA aliases), they stop applying once
-    ``ignoreUntil`` passes, and they disappear automatically when the entry
-    is deleted after a fix ships.
+    Mirrors OSV-Scanner's ignore semantics: only the first entry for a given
+    advisory ID counts, ``effectiveUntil`` takes precedence over the
+    deprecated ``ignoreUntil`` (Go zero times count as unset), expiry is an
+    instant comparison (active only while strictly after now), and a missing
+    expiry is non-expiring. Each
+    entry's advisory ID is forwarded directly (pip-audit accepts OSV/GHSA
+    aliases), so pip-audit ignores expire and disappear with the OSV entry.
     """
     path = suppressions_path or REPO_ROOT / OSV_SUPPRESSIONS_FILE
-    current_day = today or datetime.now(UTC).date()
+    current_time = (now or datetime.now(UTC)).astimezone(UTC)
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as error:
@@ -312,24 +374,46 @@ def active_pip_audit_ignores(
     if not isinstance(entries, list):
         return []
     args: list[str] = []
+    seen_ids: set[str] = set()
     for entry in entries:
         if not isinstance(entry, dict):
             continue
         entry_id = entry.get("id")
-        if not isinstance(entry_id, str) or not entry_id:
+        if not isinstance(entry_id, str) or not _ADVISORY_ID_RE.fullmatch(entry_id):
+            if entry_id:
+                print(
+                    f"⚠️  Skipping OSV suppression with invalid id: {entry_id!r}",
+                    file=sys.stderr,
+                )
             continue
+        if entry_id in seen_ids:
+            # OSV-Scanner only honors the first ignore entry for a given ID.
+            continue
+        seen_ids.add(entry_id)
+
+        effective_until = entry.get("effectiveUntil")
         ignore_until = entry.get("ignoreUntil")
-        if isinstance(ignore_until, datetime):
-            ignore_until = ignore_until.date()
-        if not isinstance(ignore_until, date):
-            continue
-        if ignore_until < current_day:
-            print(
-                f"⚠️  {entry_id} suppression expired "
-                f"({ignore_until.isoformat()}); pip-audit will report it",
-                file=sys.stderr,
-            )
-            continue
+        if effective_until is not None and not _is_go_zero_time(effective_until):
+            expiry_value = effective_until
+        elif ignore_until is not None and not _is_go_zero_time(ignore_until):
+            expiry_value = ignore_until
+        else:
+            expiry_value = None
+        if expiry_value is not None:
+            expiry = _expiry_instant(expiry_value)
+            if expiry is None:
+                print(
+                    f"⚠️  {entry_id} has invalid expiry {expiry_value!r}; skipping",
+                    file=sys.stderr,
+                )
+                continue
+            if not expiry > current_time:
+                print(
+                    f"⚠️  {entry_id} suppression expired "
+                    f"({expiry.isoformat()}); pip-audit will report it",
+                    file=sys.stderr,
+                )
+                continue
         args.extend(["--ignore-vuln", entry_id])
     return args
 
@@ -338,7 +422,8 @@ def check_python_security():
     """Check Python dependencies for known vulnerabilities."""
     print("\n📦 Python Security Check (pip-audit)")
     # Time-boxed pip-audit ignores are derived from the root osv-scanner.toml
-    # entry's ignoreUntil, so build.yml and this script expire together.
+    # entries' IDs and expiry timestamps, so build.yml and this script match
+    # OSV-Scanner's expiry semantics.
     command = ["pip-audit", "--requirement=requirements.txt", "--desc"]
     command.extend(active_pip_audit_ignores())
     return run_command(command, description="Scanning Python dependencies for CVEs")

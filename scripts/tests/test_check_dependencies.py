@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
-from datetime import date
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -143,54 +143,192 @@ class TestActivePipAuditIgnores:
         return path
 
     @staticmethod
-    def _suppression(vuln_id: str, ignore_until: str = "2027-01-27") -> str:
-        return (
-            "[[IgnoredVulns]]\n"
-            f'id = "{vuln_id}"\n'
-            'reason = "test"\n'
-            f"ignoreUntil = {ignore_until}\n"
-        )
+    def _suppression(
+        vuln_id: str,
+        expiry: str | None = "2027-01-27",
+        field: str = "effectiveUntil",
+    ) -> str:
+        entry = f'[[IgnoredVulns]]\nid = "{vuln_id}"\nreason = "test"\n'
+        if expiry is not None:
+            entry += f"{field} = {expiry}\n"
+        return entry
+
+    def _active(self, path: Path, now: datetime) -> list[str]:
+        return _mod.active_pip_audit_ignores(path, now=now)
 
     def test_unexpired_suppression_returns_pip_audit_flag(self, tmp_path: Path) -> None:
         path = self._write(tmp_path, self._suppression("GHSA-rr9w-vmjp-9cg9"))
-        assert _mod.active_pip_audit_ignores(path, today=date(2027, 1, 27)) == [
+        boundary = datetime(2027, 1, 27).astimezone(UTC)
+        assert self._active(path, boundary - timedelta(seconds=1)) == [
+            "--ignore-vuln",
+            "GHSA-rr9w-vmjp-9cg9",
+        ]
+        # OSV's effectiveUntil.After(now) means the boundary instant is expired.
+        assert self._active(path, boundary) == []
+
+    def test_legacy_ignore_until_still_supported(self, tmp_path: Path) -> None:
+        path = self._write(
+            tmp_path,
+            self._suppression("GHSA-rr9w-vmjp-9cg9", field="ignoreUntil"),
+        )
+        boundary = datetime(2027, 1, 27).astimezone(UTC)
+        assert self._active(path, boundary - timedelta(seconds=1)) == [
+            "--ignore-vuln",
+            "GHSA-rr9w-vmjp-9cg9",
+        ]
+        assert self._active(path, boundary) == []
+
+    def test_effective_until_takes_precedence_over_ignore_until(
+        self, tmp_path: Path
+    ) -> None:
+        active_effective = self._write(
+            tmp_path,
+            '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "effectiveUntil = 2099-01-01\nignoreUntil = 2000-01-01\n",
+        )
+        assert self._active(active_effective, datetime(2027, 1, 1, tzinfo=UTC))
+        expired_effective = self._write(
+            tmp_path,
+            '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "effectiveUntil = 2000-01-01\nignoreUntil = 2099-01-01\n",
+        )
+        assert self._active(expired_effective, datetime(2027, 1, 1, tzinfo=UTC)) == []
+
+    def test_go_zero_effective_until_falls_back_to_ignore_until(
+        self, tmp_path: Path
+    ) -> None:
+        path = self._write(
+            tmp_path,
+            '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "effectiveUntil = 0001-01-01T00:00:00Z\nignoreUntil = 2099-01-01\n",
+        )
+        assert self._active(path, datetime(2027, 1, 1, tzinfo=UTC)) == [
+            "--ignore-vuln",
+            "GHSA-rr9w-vmjp-9cg9",
+        ]
+        zero_only = self._write(
+            tmp_path,
+            '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "effectiveUntil = 0001-01-01T00:00:00Z\n",
+        )
+        assert self._active(zero_only, datetime(2099, 1, 1, tzinfo=UTC)) == [
             "--ignore-vuln",
             "GHSA-rr9w-vmjp-9cg9",
         ]
 
-    def test_expired_suppression_returns_no_flag(self, tmp_path: Path) -> None:
-        path = self._write(tmp_path, self._suppression("GHSA-rr9w-vmjp-9cg9"))
-        assert _mod.active_pip_audit_ignores(path, today=date(2027, 1, 28)) == []
+    def test_zero_date_under_utc_falls_back_and_does_not_crash(
+        self, tmp_path: Path
+    ) -> None:
+        path = self._write(
+            tmp_path,
+            '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "effectiveUntil = 0001-01-01\nignoreUntil = 2099-01-01\n",
+        )
+        with mock.patch.object(_mod, "_local_utc_offset", return_value=timedelta(0)):
+            assert self._active(path, datetime(2027, 1, 1, tzinfo=UTC)) == [
+                "--ignore-vuln",
+                "GHSA-rr9w-vmjp-9cg9",
+            ]
+            zero_only = self._write(
+                tmp_path,
+                '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+                "effectiveUntil = 0001-01-01\n",
+            )
+            assert self._active(zero_only, datetime(2099, 1, 1, tzinfo=UTC)) == [
+                "--ignore-vuln",
+                "GHSA-rr9w-vmjp-9cg9",
+            ]
+
+    def test_zero_date_in_non_utc_zone_is_expired_not_a_crash(
+        self, tmp_path: Path
+    ) -> None:
+        path = self._write(
+            tmp_path,
+            '[[IgnoredVulns]]\nid = "GHSA-rr9w-vmjp-9cg9"\nreason = "test"\n'
+            "effectiveUntil = 0001-01-01T00:00:00\nignoreUntil = 2099-01-01\n",
+        )
+        with mock.patch.object(
+            _mod, "_local_utc_offset", return_value=timedelta(hours=-5)
+        ):
+            assert self._active(path, datetime(2027, 1, 1, tzinfo=UTC)) == []
 
     def test_any_suppression_id_is_forwarded_directly(self, tmp_path: Path) -> None:
         path = self._write(tmp_path, self._suppression("GHSA-other-0000-0000"))
-        assert _mod.active_pip_audit_ignores(path, today=date(2027, 1, 1)) == [
+        assert self._active(path, datetime(2027, 1, 1, tzinfo=UTC)) == [
             "--ignore-vuln",
             "GHSA-other-0000-0000",
         ]
 
-    def test_datetime_ignore_until_uses_calendar_date(self, tmp_path: Path) -> None:
+    def test_datetime_expiry_compares_instants(self, tmp_path: Path) -> None:
         path = self._write(
-            tmp_path, self._suppression("GHSA-rr9w-vmjp-9cg9", "2027-01-27T12:30:00Z")
+            tmp_path,
+            self._suppression("GHSA-rr9w-vmjp-9cg9", "2027-01-27T12:30:00-05:00"),
         )
-        assert _mod.active_pip_audit_ignores(path, today=date(2027, 1, 27)) == [
+        boundary = datetime(2027, 1, 27, 17, 30, tzinfo=UTC)
+        assert self._active(path, boundary - timedelta(seconds=1)) == [
             "--ignore-vuln",
             "GHSA-rr9w-vmjp-9cg9",
         ]
-        assert _mod.active_pip_audit_ignores(path, today=date(2027, 1, 28)) == []
+        assert self._active(path, boundary) == []
 
-    def test_entries_without_date_or_id_are_skipped(self, tmp_path: Path) -> None:
+    def test_local_datetime_expiry_uses_process_timezone(self, tmp_path: Path) -> None:
         path = self._write(
             tmp_path,
-            '[[IgnoredVulns]]\nid = "GHSA-no-date-0000-0"\nreason = "test"\n'
-            '[[IgnoredVulns]]\nreason = "no id"\nignoreUntil = 2027-01-27\n',
+            self._suppression("GHSA-rr9w-vmjp-9cg9", "2027-01-27T12:30:00"),
         )
-        assert _mod.active_pip_audit_ignores(path, today=date(2027, 1, 1)) == []
+        boundary = datetime(2027, 1, 27, 12, 30).astimezone(UTC)
+        assert self._active(path, boundary - timedelta(seconds=1)) == [
+            "--ignore-vuln",
+            "GHSA-rr9w-vmjp-9cg9",
+        ]
+        assert self._active(path, boundary) == []
+
+    def test_missing_expiry_is_non_expiring_like_osv(self, tmp_path: Path) -> None:
+        path = self._write(
+            tmp_path, self._suppression("GHSA-rr9w-vmjp-9cg9", expiry=None)
+        )
+        assert self._active(path, datetime(2099, 1, 1, tzinfo=UTC)) == [
+            "--ignore-vuln",
+            "GHSA-rr9w-vmjp-9cg9",
+        ]
+
+    def test_duplicate_ids_follow_first_entry_wins(self, tmp_path: Path) -> None:
+        path = self._write(
+            tmp_path,
+            self._suppression("GHSA-rr9w-vmjp-9cg9", "2000-01-01")
+            + self._suppression("GHSA-rr9w-vmjp-9cg9", "2099-01-01"),
+        )
+        assert self._active(path, datetime(2027, 1, 1, tzinfo=UTC)) == []
+
+        reverse = self._write(
+            tmp_path,
+            self._suppression("GHSA-rr9w-vmjp-9cg9", "2099-01-01")
+            + self._suppression("GHSA-rr9w-vmjp-9cg9", "2000-01-01"),
+        )
+        assert self._active(reverse, datetime(2027, 1, 1, tzinfo=UTC)) == [
+            "--ignore-vuln",
+            "GHSA-rr9w-vmjp-9cg9",
+        ]
+
+    def test_entries_without_id_or_invalid_id_are_skipped(self, tmp_path: Path) -> None:
+        path = self._write(
+            tmp_path,
+            '[[IgnoredVulns]]\nreason = "no id"\neffectiveUntil = 2099-01-01\n'
+            '[[IgnoredVulns]]\nid = "GHSA-ok --output /tmp/x"\nreason = "bad"\n'
+            "effectiveUntil = 2099-01-01\n",
+        )
+        assert self._active(path, datetime(2027, 1, 1, tzinfo=UTC)) == []
+
+    def test_invalid_expiry_is_skipped(self, tmp_path: Path) -> None:
+        path = self._write(
+            tmp_path, self._suppression("GHSA-rr9w-vmjp-9cg9", '"not-a-date"')
+        )
+        assert self._active(path, datetime(2027, 1, 1, tzinfo=UTC)) == []
 
     def test_missing_file_returns_no_flag(self, tmp_path: Path) -> None:
         assert (
-            _mod.active_pip_audit_ignores(
-                tmp_path / "missing.toml", today=date(2027, 1, 1)
+            self._active(
+                tmp_path / "missing.toml", datetime(2027, 1, 1, tzinfo=UTC)
             )
             == []
         )

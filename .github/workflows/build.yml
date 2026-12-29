@@ -175,8 +175,9 @@ jobs:
         # Time-boxed Pillow advisory GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940
         # (no fixed release yet; unreachable ImageMath path) is suppressed by
         # the root osv-scanner.toml entry. Derive the pip-audit flag from that
-        # file's ignoreUntil so it expires with the OSV suppression and
-        # disappears automatically when the entry is deleted after a fix.
+        # file's expiry (effectiveUntil, or legacy ignoreUntil) so it expires
+        # with the OSV suppression and disappears when the entry is deleted.
+        # IDs are strictly validated before shell splitting.
         PIP_AUDIT_IGNORES="$(python scripts/check-dependencies.py --pip-audit-ignore-args)"
         if [[ -n "${PIP_AUDIT_IGNORES}" ]]; then
           read -r -a PIP_AUDIT_IGNORE_ARGS <<< "${PIP_AUDIT_IGNORES}"
