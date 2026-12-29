@@ -17,10 +17,11 @@ Usage:
     python scripts/check-dependencies.py [--manifests] [--security] [--outdated]
 
 Options:
-    --manifests  Check only that the two manifests agree
-    --security   Check only for security vulnerabilities
-    --outdated   Check only for outdated packages
-    (none)       Run all checks
+    --manifests             Check only that the two manifests agree
+    --security              Check only for security vulnerabilities
+    --outdated              Check only for outdated packages
+    --pip-audit-ignore-args Print active pip-audit --ignore-vuln arguments
+    (none)                  Run all checks
 """
 
 import argparse
@@ -29,6 +30,7 @@ import shlex
 import subprocess  # nosec: B404 - subprocess is needed for security scanning
 import sys
 import tomllib
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -50,6 +52,9 @@ MANIFEST_ALLOWLIST: dict[str, tuple[str, str]] = {
         "build-only tool, pinned in requirements.txt for build.yml",
     ),
 }
+
+#: Root OSV-Scanner config whose time-boxed suppressions also gate pip-audit.
+OSV_SUPPRESSIONS_FILE = "osv-scanner.toml"
 
 #: Characters allowed in a PEP 508 distribution name. Used by the linear
 #: splitter below; no regex, so there is no backtracking to exploit.
@@ -284,17 +289,59 @@ def check_manifest_drift(
     return True
 
 
+def active_pip_audit_ignores(
+    suppressions_path: Path | None = None, today: date | None = None
+) -> list[str]:
+    """Return pip-audit args for unexpired root OSV suppressions.
+
+    Reading ``osv-scanner.toml`` keeps the pip-audit ignores from outliving
+    the OSV suppression: each entry's advisory ID is forwarded directly
+    (pip-audit accepts OSV/GHSA aliases), they stop applying once
+    ``ignoreUntil`` passes, and they disappear automatically when the entry
+    is deleted after a fix ships.
+    """
+    path = suppressions_path or REPO_ROOT / OSV_SUPPRESSIONS_FILE
+    current_day = today or datetime.now(UTC).date()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        print(f"⚠️  Could not read {path.name}: {error}", file=sys.stderr)
+        return []
+
+    entries = data.get("IgnoredVulns", [])
+    if not isinstance(entries, list):
+        return []
+    args: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        entry_id = entry.get("id")
+        if not isinstance(entry_id, str) or not entry_id:
+            continue
+        ignore_until = entry.get("ignoreUntil")
+        if isinstance(ignore_until, datetime):
+            ignore_until = ignore_until.date()
+        if not isinstance(ignore_until, date):
+            continue
+        if ignore_until < current_day:
+            print(
+                f"⚠️  {entry_id} suppression expired "
+                f"({ignore_until.isoformat()}); pip-audit will report it",
+                file=sys.stderr,
+            )
+            continue
+        args.extend(["--ignore-vuln", entry_id])
+    return args
+
+
 def check_python_security():
     """Check Python dependencies for known vulnerabilities."""
     print("\n📦 Python Security Check (pip-audit)")
-    # --ignore-vuln CVE-2026-137940 mirrors the time-boxed root
-    # osv-scanner.toml suppression and build.yml pip-audit ignore for Pillow
-    # 13.0.0's unreachable ImageMath advisory. Remove once a fix ships.
-    return run_command(
-        "pip-audit --requirement=requirements.txt --desc "
-        "--ignore-vuln CVE-2026-137940",
-        description="Scanning Python dependencies for CVEs",
-    )
+    # Time-boxed pip-audit ignores are derived from the root osv-scanner.toml
+    # entry's ignoreUntil, so build.yml and this script expire together.
+    command = ["pip-audit", "--requirement=requirements.txt", "--desc"]
+    command.extend(active_pip_audit_ignores())
+    return run_command(command, description="Scanning Python dependencies for CVEs")
 
 
 def check_python_outdated():
@@ -356,10 +403,19 @@ def main():
         "--outdated", action="store_true", help="Check only for outdated packages"
     )
     parser.add_argument(
+        "--pip-audit-ignore-args",
+        action="store_true",
+        help="Print active pip-audit --ignore-vuln arguments and exit",
+    )
+    parser.add_argument(
         "--ci", action="store_true", help="CI mode - fail on any finding (exit code 1)"
     )
 
     args = parser.parse_args()
+
+    if args.pip_audit_ignore_args:
+        print(" ".join(active_pip_audit_ignores()))
+        return 0
 
     # No mode flag means "run everything"; otherwise run exactly what was asked.
     explicit_mode = args.manifests or args.security or args.outdated

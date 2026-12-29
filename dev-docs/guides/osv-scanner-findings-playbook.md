@@ -114,6 +114,7 @@ Rules for suppression entries:
 - **Always set `ignoreUntil`.** Open-ended suppressions accrete. Default to a 30-day window; revisit before expiry.
 - **Always write a specific `reason`.** Not "doesn't apply" — name the code path, attack surface, or usage restriction that makes it non-exploitable.
 - **Re-evaluate on each Dependabot bump.** Often a parent update silently fixes the underlying advisory and the suppression can be deleted.
+- **Keep pip-audit in step.** `build.yml` and `scripts/check-dependencies.py` derive their pip-audit `--ignore-vuln` flags from each entry's ID and `ignoreUntil` in `osv-scanner.toml`; delete or refresh the entry to clear or extend every surface.
 - **Track the change.** Adding or removing a suppression is a security-policy change: record it in `dev-docs/backlog/maintenance-log.md` with the advisory ID, affected range, and rationale. Use `CHANGELOG.md` only when the change is user-visible, per the [AGENTS.md Changelog Rule](../../AGENTS.md#changelog-rule).
 
 When the suppression expires, either re-justify with a fresh `ignoreUntil` and updated reasoning, or move to option 1/2/3 if upstream has since shipped a fix.

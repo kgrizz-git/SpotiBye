@@ -22,9 +22,11 @@ on:
       # (including Dependabot github-actions PRs) gets the zizmor check.
       - '.github/workflows/**'
       - '.github/actions/**'
-      # Scanned config (dependabot.yml) and the pinned Semgrep image, so a
-      # cooldown change or an image bump runs the scan before merge.
+      # Scanned config (dependabot.yml), OSV suppressions, and the pinned
+      # Semgrep image, so a cooldown, suppression, or image change runs the
+      # scan before merge.
       - '.github/dependabot.yml'
+      - 'osv-scanner.toml'
       - '.github/docker/**'
   # Weekly security scan on main branch
   schedule:

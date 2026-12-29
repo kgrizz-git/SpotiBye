@@ -1,5 +1,7 @@
 # Time-boxed suppressions for advisories in dependencies with no fixed release.
-# See dev-docs/guides/osv-scanner-findings-playbook.md.
+# pip-audit ignores in build.yml and scripts/check-dependencies.py are derived
+# from these entries' IDs and ignoreUntil dates; delete an entry (or let it
+# expire) to clear every surface. See dev-docs/guides/osv-scanner-findings-playbook.md.
 [[IgnoredVulns]]
 id = "GHSA-rr9w-vmjp-9cg9"
 reason = "Pillow ImageMath integer divide/modulo overflow (CVE-2026-137940); SpotiBye, Kivy, and KivyMD never import PIL.ImageMath or divide/modulo a mode-I image. No patched Pillow release exists yet (13.0.0 is latest)."

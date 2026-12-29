@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -133,6 +134,99 @@ class TestRunCommand:
             _mod.run_command("echo hello world")
         passed_cmd = run_mock.call_args[0][0]
         assert passed_cmd == ["echo", "hello", "world"]
+
+
+class TestActivePipAuditIgnores:
+    def _write(self, tmp_path: Path, body: str) -> Path:
+        path = tmp_path / "osv-scanner.toml"
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    @staticmethod
+    def _suppression(vuln_id: str, ignore_until: str = "2027-01-27") -> str:
+        return (
+            "[[IgnoredVulns]]\n"
+            f'id = "{vuln_id}"\n'
+            'reason = "test"\n'
+            f"ignoreUntil = {ignore_until}\n"
+        )
+
+    def test_unexpired_suppression_returns_pip_audit_flag(self, tmp_path: Path) -> None:
+        path = self._write(tmp_path, self._suppression("GHSA-rr9w-vmjp-9cg9"))
+        assert _mod.active_pip_audit_ignores(path, today=date(2027, 1, 27)) == [
+            "--ignore-vuln",
+            "GHSA-rr9w-vmjp-9cg9",
+        ]
+
+    def test_expired_suppression_returns_no_flag(self, tmp_path: Path) -> None:
+        path = self._write(tmp_path, self._suppression("GHSA-rr9w-vmjp-9cg9"))
+        assert _mod.active_pip_audit_ignores(path, today=date(2027, 1, 28)) == []
+
+    def test_any_suppression_id_is_forwarded_directly(self, tmp_path: Path) -> None:
+        path = self._write(tmp_path, self._suppression("GHSA-other-0000-0000"))
+        assert _mod.active_pip_audit_ignores(path, today=date(2027, 1, 1)) == [
+            "--ignore-vuln",
+            "GHSA-other-0000-0000",
+        ]
+
+    def test_datetime_ignore_until_uses_calendar_date(self, tmp_path: Path) -> None:
+        path = self._write(
+            tmp_path, self._suppression("GHSA-rr9w-vmjp-9cg9", "2027-01-27T12:30:00Z")
+        )
+        assert _mod.active_pip_audit_ignores(path, today=date(2027, 1, 27)) == [
+            "--ignore-vuln",
+            "GHSA-rr9w-vmjp-9cg9",
+        ]
+        assert _mod.active_pip_audit_ignores(path, today=date(2027, 1, 28)) == []
+
+    def test_entries_without_date_or_id_are_skipped(self, tmp_path: Path) -> None:
+        path = self._write(
+            tmp_path,
+            '[[IgnoredVulns]]\nid = "GHSA-no-date-0000-0"\nreason = "test"\n'
+            '[[IgnoredVulns]]\nreason = "no id"\nignoreUntil = 2027-01-27\n',
+        )
+        assert _mod.active_pip_audit_ignores(path, today=date(2027, 1, 1)) == []
+
+    def test_missing_file_returns_no_flag(self, tmp_path: Path) -> None:
+        assert (
+            _mod.active_pip_audit_ignores(
+                tmp_path / "missing.toml", today=date(2027, 1, 1)
+            )
+            == []
+        )
+
+    def test_check_python_security_passes_active_ignores(self) -> None:
+        with (
+            mock.patch.object(
+                _mod,
+                "active_pip_audit_ignores",
+                return_value=["--ignore-vuln", "GHSA-rr9w-vmjp-9cg9"],
+            ),
+            mock.patch.object(_mod, "run_command", return_value=True) as run_mock,
+        ):
+            assert _mod.check_python_security() is True
+        command = run_mock.call_args[0][0]
+        assert command == [
+            "pip-audit",
+            "--requirement=requirements.txt",
+            "--desc",
+            "--ignore-vuln",
+            "GHSA-rr9w-vmjp-9cg9",
+        ]
+
+    def test_pip_audit_ignore_args_cli_prints_active_flags(self, capsys) -> None:
+        with (
+            mock.patch.object(
+                _mod,
+                "active_pip_audit_ignores",
+                return_value=["--ignore-vuln", "GHSA-rr9w-vmjp-9cg9"],
+            ),
+            mock.patch(
+                "sys.argv", ["check-dependencies.py", "--pip-audit-ignore-args"]
+            ),
+        ):
+            assert _mod.main() == 0
+        assert capsys.readouterr().out == "--ignore-vuln GHSA-rr9w-vmjp-9cg9\n"
 
 
 # ---------------------------------------------------------------------------

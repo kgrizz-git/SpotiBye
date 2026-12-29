@@ -172,13 +172,19 @@ jobs:
         # --no-deps --disable-pip audit exactly the captured versions without
         # pip-audit re-resolving or reinstalling packages.
         #
-        # --ignore-vuln CVE-2026-137940: Pillow 13.0.0's ImageMath divide/modulo
-        # overflow (GHSA-rr9w-vmjp-9cg9) has no fixed release yet and is
-        # unreachable (nothing imports PIL.ImageMath). Mirrors the time-boxed
-        # root osv-scanner.toml suppression (ignoreUntil 2027-01-27); remove
-        # both once a patched Pillow ships.
+        # Time-boxed Pillow advisory GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940
+        # (no fixed release yet; unreachable ImageMath path) is suppressed by
+        # the root osv-scanner.toml entry. Derive the pip-audit flag from that
+        # file's ignoreUntil so it expires with the OSV suppression and
+        # disappears automatically when the entry is deleted after a fix.
+        PIP_AUDIT_IGNORES="$(python scripts/check-dependencies.py --pip-audit-ignore-args)"
+        if [[ -n "${PIP_AUDIT_IGNORES}" ]]; then
+          read -r -a PIP_AUDIT_IGNORE_ARGS <<< "${PIP_AUDIT_IGNORES}"
+        else
+          PIP_AUDIT_IGNORE_ARGS=()
+        fi
         "${AUDIT_PY}" -m pip_audit -r "${RUNNER_TEMP}/frozen.txt" --strict --no-deps --disable-pip \
-          --ignore-vuln CVE-2026-137940
+          "${PIP_AUDIT_IGNORE_ARGS[@]}"
 
     - name: Validate icon assets
       if: env.SKIP_BUILD != 'true'
