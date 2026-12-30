@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-30 — Scheduled OSV findings cleared again (glob 15, minimatch 11.0.31, ws 8.23.2)
+
+PR: n/a (pending)
+Scope: `src/backend/package.json`, `src/backend/package-lock.json`
+PR #87's OSV scan failed on new advisories against `main`'s overrides: glob 14.0.8 (GHSA-c2rc-mfgr-7g6v, GHSA-ph72-6qx5-m2gq; the latter is fixed only in 15.0.5), minimatch 11.0.11 (GHSA-49wm-jrhm-7jr8, GHSA-p9q2-3w37-w9wr; fixed 11.0.25) and dev-only ws 8.23.1 (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr; fixed 8.23.2). Overrides now `glob ^15.0.5`, `ws ^8.23.2`, eslint-chain `minimatch ^11.0.25`. `glob` 15 still serves exceljs's archiver-utils (exceljs write/load round-trip smoke-tested); glob's nested minimatch resolves to 11.0.31 via the override. `npm audit` clean, backend build and test:run (1017) pass. Internal-only; no CHANGELOG entry.
+
 ## 2026-12-28 — Scheduled OSV findings cleared (hono, docutils, Pillow suppression)
 
 PR: #86
