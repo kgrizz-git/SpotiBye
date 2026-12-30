@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-30 — Dependabot: ruff no longer grouped with minor/patch pip updates
+
+PR: n/a (pending)
+Scope: `.github/dependabot.yml`
+Added `exclude-patterns: ["ruff"]` to the pip `minor-patch-updates` group so ruff bumps arrive as their own Dependabot PR. Ruff is 0.x and, with no `[tool.ruff]` config, minor bumps change the default rule set (PR #82's 0.15.20 -> 0.17.6 produced 810 lint errors) and should not block unrelated updates like kivy. Internal-only; no CHANGELOG entry.
+
 ## 2026-12-28 — Scheduled OSV findings cleared (hono, docutils, Pillow suppression)
 
 PR: #86

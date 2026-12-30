@@ -30,6 +30,10 @@ updates:
       minor-patch-updates:
         patterns:
           - "*"
+        # ruff is 0.x: minor bumps change default rules/formatting, so let
+        # Dependabot open a separate PR for it instead of grouping it.
+        exclude-patterns:
+          - "ruff"
         update-types:
           - "minor"
           - "patch"
