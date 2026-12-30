@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-30 — Ruff rule set pinned in `pyproject.toml`
+
+PR: n/a (pending)
+Scope: `pyproject.toml`
+Added `[tool.ruff]` (`target-version = "py311"`) and `[tool.ruff.lint] select = ["E4", "E7", "E9", "F"]`, which is exactly the rule set ruff 0.15.20 applied by default (118 rules, identical before/after). Ruff 0.17.6 passes `ruff check src scripts` with this config, whereas with no config it reported 810 errors (Dependabot PR #82). This decouples ruff version bumps from rule-set changes; broadening rules (UP, I, BLE, RUF...) should land as separate, deliberate PRs. Note: `ruff format --check` reports 33 files on both 0.15.20 and 0.17.6; CI only runs `ruff check`, so this is pre-existing and unchanged. Internal-only; no CHANGELOG entry.
+
 ## 2026-12-28 — Scheduled OSV findings cleared (hono, docutils, Pillow suppression)
 
 PR: #86
