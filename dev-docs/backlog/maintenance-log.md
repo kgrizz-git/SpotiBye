@@ -24,7 +24,7 @@ Added `exclude-patterns: ["ruff"]` to the pip `minor-patch-updates` group so ruf
 
 ## 2026-12-30 — Frontend CI also runs on Python 3.13
 
-PR: #NN
+PR: #97
 Scope: `.github/workflows/ci.yml`
 Frontend lint, type checks and tests now run on Python 3.11 (oldest supported) and 3.13 (the version `build.yml` ships). Previously only 3.11 was tested.
 
