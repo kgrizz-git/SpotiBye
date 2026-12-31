@@ -1,10 +1,17 @@
 import logging
+import sys
 
 
 def configure_logging() -> logging.Logger:
     """Configure logging similar to the original monolithic script."""
+    # Windowed PyInstaller builds have no stderr. A stream handler would then fail
+    # on every record and report the failure to Kivy's stderr wrapper, which logs
+    # it again: endless recursion that stops the app from starting.
+    handler = logging.StreamHandler() if sys.stderr else logging.NullHandler()
     logging.basicConfig(
-        level=logging.WARNING, format="%(asctime)s - %(levelname)s - %(message)s"
+        level=logging.WARNING,
+        format="%(asctime)s - %(levelname)s - %(message)s",
+        handlers=[handler],
     )
 
     logger = logging.getLogger("spotify_playlist_exporter_v2")
