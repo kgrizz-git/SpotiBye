@@ -7,7 +7,9 @@ def configure_logging() -> logging.Logger:
     # Windowed PyInstaller builds have no stderr. A stream handler would then fail
     # on every record and report the failure to Kivy's stderr wrapper, which logs
     # it again: endless recursion that stops the app from starting.
-    handler = logging.StreamHandler() if sys.stderr else logging.NullHandler()
+    # Check __stderr__ too: once Kivy is imported, sys.stderr is that wrapper.
+    has_console = bool(sys.stderr and sys.__stderr__)
+    handler = logging.StreamHandler() if has_console else logging.NullHandler()
     logging.basicConfig(
         level=logging.WARNING,
         format="%(asctime)s - %(levelname)s - %(message)s",

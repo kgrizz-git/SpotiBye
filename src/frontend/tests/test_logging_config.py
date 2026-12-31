@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import logging
 
 import pytest
@@ -23,6 +24,15 @@ def _configured_handlers(monkeypatch: pytest.MonkeyPatch) -> list[type]:
 def test_no_stream_handler_without_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
     # PyInstaller's windowed bootloader sets sys.stderr to None.
     monkeypatch.setattr("sys.stderr", None)
+    assert _configured_handlers(monkeypatch) == [logging.NullHandler]
+
+
+def test_no_stream_handler_when_kivy_wrapped_missing_stderr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Kivy replaces sys.stderr with a wrapper even when there is no console.
+    monkeypatch.setattr("sys.stderr", io.StringIO())
+    monkeypatch.setattr("sys.__stderr__", None)
     assert _configured_handlers(monkeypatch) == [logging.NullHandler]
 
 
