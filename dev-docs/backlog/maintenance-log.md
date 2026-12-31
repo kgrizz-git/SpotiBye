@@ -18,7 +18,7 @@ Added `[tool.ruff]` (`target-version = "py311"`) and `[tool.ruff.lint] select = 
 
 ## 2026-12-30 — CI bundles the Worker; backend coverage reports real numbers
 
-PR: #NN
+PR: #96
 Scope: `.github/workflows/ci.yml`, `src/backend/vitest.config.ts`
 CI now runs `wrangler deploy --dry-run` for development and production, so bundling failures surface before a deploy. `npm run test:coverage` reported 0% because its include path was `src/**`, which does not exist in the backend; it now covers all backend source.
 
