@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-30 — Ruff rule set pinned in `pyproject.toml`
+
+PR: #89
+Scope: `pyproject.toml`
+Added `[tool.ruff]` (`target-version = "py311"`) and `[tool.ruff.lint] select = ["E4", "E7", "E9", "F"]`, which is exactly the rule set ruff 0.15.20 applied by default (118 rules, identical before/after). Ruff 0.17.6 passes `ruff check src scripts` with this config, whereas with no config it reported 810 errors (Dependabot PR #82). This decouples ruff version bumps from rule-set changes; broadening rules (UP, I, BLE, RUF...) should land as separate, deliberate PRs. Note: `ruff format --check` reports 33 files on both 0.15.20 and 0.17.6; CI only runs `ruff check`, so this is pre-existing and unchanged. Internal-only; no CHANGELOG entry.
+
 ## 2026-12-30 — Dependabot: ruff no longer grouped with minor/patch pip updates
 
 PR: #87
@@ -18,7 +24,7 @@ Added `exclude-patterns: ["ruff"]` to the pip `minor-patch-updates` group so ruf
 
 ## 2026-12-30 — Scheduled OSV findings cleared again (glob 15, minimatch 11.0.31, ws 8.23.2)
 
-PR: n/a (pending)
+PR: #88
 Scope: `src/backend/package.json`, `src/backend/package-lock.json`
 PR #87's OSV scan failed on new advisories against `main`'s overrides: glob 14.0.8 (GHSA-c2rc-mfgr-7g6v, GHSA-ph72-6qx5-m2gq; the latter is fixed only in 15.0.5), minimatch 11.0.11 (GHSA-49wm-jrhm-7jr8, GHSA-p9q2-3w37-w9wr; fixed 11.0.25) and dev-only ws 8.23.1 (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr; fixed 8.23.2). Overrides now `glob ^15.0.5`, `ws ^8.23.2`, eslint-chain `minimatch ^11.0.25`. `glob` 15 still serves exceljs's archiver-utils (exceljs write/load round-trip smoke-tested); glob's nested minimatch resolves to 11.0.31 via the override. `npm audit` clean, backend build and test:run (1017) pass. Internal-only; no CHANGELOG entry.
 
