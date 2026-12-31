@@ -33,7 +33,7 @@ jobs:
       # and TruffleHog exits 1 without scanning. Mirrors the full-history step
       # in security.yml, including its Lob false-positive exclusions.
       - name: TruffleHog Secret Scan
-        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71
+        uses: trufflesecurity/trufflehog@3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47
         with:
           path: ./
           extra_args: --only-verified --exclude-paths .trufflehog-exclude.txt
