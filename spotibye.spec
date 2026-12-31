@@ -108,12 +108,21 @@ release_codesign_identity = os.environ.get('SPOTIBYE_CODESIGN_IDENTITY')
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+# Kivy loads the ANGLE DLLs by name at runtime, so PyInstaller's dependency scan
+# misses them. Bundle them so KIVY_GL_BACKEND=angle_sdl2 works on machines whose
+# OpenGL driver is missing or too old.
+extra_binaries = []
+if sys.platform == 'win32':
+    from kivy_deps import angle
+
+    extra_binaries = [(str(Path(d) / '*.dll'), '.') for d in angle.dep_bins]
+
 block_cipher = None
 
 a = Analysis(
     ['run_frontend_backend.py'],
     pathex=[str(PROJECT_ROOT)],
-    binaries=[],
+    binaries=extra_binaries,
     datas=collect_data_files('certifi'),
     hiddenimports=[
         'kivy',
