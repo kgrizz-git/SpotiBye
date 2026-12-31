@@ -2,8 +2,8 @@ name: Desktop Bundle Smoke
 
 # Builds the real PyInstaller bundle and launches it. ci.yml runs headless on
 # Linux, so it cannot catch a Kivy, Pillow or PyInstaller bump that breaks
-# packaging or startup. Startup imports most of the frontend, so any non-test
-# frontend change runs it too. Run it by hand for other changes.
+# packaging or startup. The paths cover everything that goes into the bundle,
+# because startup imports most of the frontend. Run it by hand for other changes.
 on:
   pull_request:
     branches: [main, develop, WIP]
@@ -15,6 +15,7 @@ on:
       - 'src/frontend/**'
       - '!src/frontend/tests/**'
       - 'src/shared/**'
+      - 'resources/**'
       - 'scripts/smoke_test_bundle.py'
       - '.github/workflows/desktop-smoke.yml'
   workflow_dispatch:
