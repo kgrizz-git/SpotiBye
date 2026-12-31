@@ -52,8 +52,8 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
         run: |
-          npx wrangler deploy --dry-run --env development
-          npx wrangler deploy --dry-run --env production
+          ./node_modules/.bin/wrangler deploy --dry-run --env development
+          ./node_modules/.bin/wrangler deploy --dry-run --env production
 
   frontend:
     name: Frontend (Python)
