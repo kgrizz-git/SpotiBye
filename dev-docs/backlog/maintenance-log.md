@@ -16,6 +16,12 @@ PR: #89
 Scope: `pyproject.toml`
 Added `[tool.ruff]` (`target-version = "py311"`) and `[tool.ruff.lint] select = ["E4", "E7", "E9", "F"]`, which is exactly the rule set ruff 0.15.20 applied by default (118 rules, identical before/after). Ruff 0.17.6 passes `ruff check src scripts` with this config, whereas with no config it reported 810 errors (Dependabot PR #82). This decouples ruff version bumps from rule-set changes; broadening rules (UP, I, BLE, RUF...) should land as separate, deliberate PRs. Note: `ruff format --check` reports 33 files on both 0.15.20 and 0.17.6; CI only runs `ruff check`, so this is pre-existing and unchanged. Internal-only; no CHANGELOG entry.
 
+## 2026-12-30 — Dependabot: ruff no longer grouped with minor/patch pip updates
+
+PR: #87
+Scope: `.github/dependabot.yml`
+Added `exclude-patterns: ["ruff"]` to the pip `minor-patch-updates` group so ruff bumps arrive as their own Dependabot PR. Ruff is 0.x and, with no `[tool.ruff]` config, minor bumps change the default rule set (PR #82's 0.15.20 -> 0.17.6 produced 810 lint errors) and should not block unrelated updates like kivy. Internal-only; no CHANGELOG entry.
+
 ## 2026-12-30 — Scheduled OSV findings cleared again (glob 15, minimatch 11.0.31, ws 8.23.2)
 
 PR: #88
