@@ -174,7 +174,7 @@ source .venv/bin/activate
 pyinstaller spotibye.spec --noconfirm --clean
 ```
 
-Run the automated launch check first. It is the same check `desktop-smoke.yml` runs on macOS and Windows for dependency PRs:
+Run the automated launch check first. It is the same check `desktop-smoke.yml` runs on macOS and Windows for PRs that change dependencies, packaging or non-test frontend code:
 
 ```bash
 python scripts/smoke_test_bundle.py dist/SpotiBye.app/Contents/MacOS/SpotiBye
