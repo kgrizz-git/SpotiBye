@@ -174,6 +174,12 @@ source .venv/bin/activate
 pyinstaller spotibye.spec --noconfirm --clean
 ```
 
+Run the automated launch check first. It is the same check `desktop-smoke.yml` runs on macOS and Windows for dependency PRs:
+
+```bash
+python scripts/smoke_test_bundle.py dist/SpotiBye.app/Contents/MacOS/SpotiBye
+```
+
 Then launch the built executable (`dist/SpotiBye.app` on macOS, `dist/SpotiBye/SpotiBye` on Linux/Windows) and verify:
 
 - [ ] App launches without a crash dialog or console traceback.

@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-30 — Desktop bundle launch check on macOS and Windows
+
+PR: #NN
+Scope: `.github/workflows/desktop-smoke.yml`, `scripts/smoke_test_bundle.py`, `src/frontend/utils/smoke_check.py`
+PRs that touch Python dependencies or packaging now build the PyInstaller bundle on macOS and Windows and launch it. The app runs a self-check only when `SPOTIBYE_SMOKE_RESULT` is set, so normal launches are unchanged.
+
 ## 2026-12-30 — Ruff rule set pinned in `pyproject.toml`
 
 PR: #89
