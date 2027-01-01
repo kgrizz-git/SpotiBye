@@ -10,7 +10,7 @@ The backend has two environments. There is no staging environment.
 | Environment | Worker | Deploy command | GitHub workflow |
 |-------------|--------|----------------|-----------------|
 | Development | `spotibye-backend-development` | `npm run deploy:dev` | Deploy Backend (`deploy-backend.yml`), on push to `main` or manual dispatch |
-| Production | `spotibye-backend-production` | `npm run deploy:prod` | Deploy Production (`deploy-production.yml`), manual dispatch; also Deploy Backend on a `v*` tag push |
+| Production | `spotibye-backend-production` | `npm run deploy:prod` | Deploy Production (`deploy-production.yml`), manual dispatch only |
 
 Wrangler derives each Worker name from the top-level `name` (`spotibye-backend`)
 plus the `--env` suffix. A bare `wrangler deploy` targets neither environment.

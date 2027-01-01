@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-31 — Backend changes on `main` deploy to dev again
+
+PR: #100
+Scope: `.github/workflows/deploy-backend.yml`, `src/backend/wrangler.toml`
+`deploy-dev` was skipped on every push to `main` because it needs the `test` job, which only ran for manual triggers. Tests and lint now run first and must pass before dev deploys. Dev deploys queue in one group so an older release cannot overwrite a newer one. Removed the `v*` tag trigger and its `deploy-prod` job: it never ran, and it would have deployed production without the Deploy Production security checks. The dev Worker now has its own KV namespaces; it previously shared production's sessions and cache.
+
 ## 2026-12-30 — Desktop bundle launch check on macOS and Windows
 
 PR: #99

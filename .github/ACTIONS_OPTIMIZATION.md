@@ -47,14 +47,8 @@ This document explains the optimizations made to reduce redundant GitHub Actions
 - Faster execution with single job
 
 ### 4. Deploy Backend (`deploy-backend.yml`)
-**Before**: Always ran full test suite before deployment
-
-**After**:
-- Skips tests on push to main (CI already ran them)
-- Only runs tests for manual triggers or PRs
-- Deployment proceeds if tests pass OR are skipped
-
-**Impact**: Eliminates duplicate test runs when CI has already validated the code
+**No longer optimized**: Skipping the tests on pushes to main also skipped the
+dev deploy. The tests now run before every dev deploy, which takes about a minute.
 
 ### 5. Build Workflow (`build.yml`)
 **No changes**: Already optimized with platform-specific builds and proper triggers

@@ -108,9 +108,9 @@ cd SpotiBye-Linux-vX.Y.Z
 
 ### Backend deployment workflows
 - `.github/workflows/deploy-backend.yml`
-  - Runs tests for changes under `src/backend/**`
-  - Deploys development worker on `main` pushes
-  - Deploys production worker on `v*` tags
+  - Deploys development worker when `src/backend/**` changes on `main`, or on a manual run
+  - Runs the backend tests and lint first, and does not deploy if they fail
+  - Never deploys production
 - `.github/workflows/deploy-production.yml`
   - Manual production deployment path
 

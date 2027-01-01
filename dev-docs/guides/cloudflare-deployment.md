@@ -4,7 +4,7 @@ This document explains how the automated Cloudflare worker deployment works and 
 
 ## Overview
 
-The SpotiBye backend uses a single Cloudflare worker that is automatically deployed when changes are pushed to the `src/backend/` directory.
+The SpotiBye backend runs as two Cloudflare Workers, development and production. Development deploys automatically when `src/backend/` changes on `main`. Production deploys only by hand.
 
 ## Deployment Workflow
 
@@ -16,12 +16,11 @@ The SpotiBye backend uses a single Cloudflare worker that is automatically deplo
    - Runs tests and linting first
 
 2. **Production Deployment**:
-   - Triggers on version tags (e.g., `v1.0.0`)
-   - Deploys to production environment
-   - Requires all tests to pass
+   - Runs only by hand, through the Deploy Production workflow
+   - Requires the tests, lint and secret scan to pass
 
-3. **Manual Deployment**:
-   - Can be triggered manually via GitHub Actions
+3. **Manual Development Deployment**:
+   - Run the Deploy Backend workflow from GitHub Actions
    - Useful for testing and debugging
 
 ### Workflow Steps
@@ -57,14 +56,14 @@ To enable automatic deployment, add these secrets to your GitHub repository:
 ## Environment Configuration
 
 ### Development Environment
-- Uses development KV namespaces
+- Uses its own KV namespaces (`CACHE_KV_development`, `SESSIONS_KV_development`)
 - Environment variable: `ENVIRONMENT = "development"`
 - Auto-deploys on main branch pushes
 
 ### Production Environment
-- Uses production KV namespaces
+- Uses the `CACHE_KV` and `SESSIONS_KV` namespaces
 - Environment variable: `ENVIRONMENT = "production"`
-- Deploys only on version tags
+- Deploys only through the Deploy Production workflow
 
 GitHub deployment jobs declare environments named `development` and `production`. These names are case-sensitive and must exist in **Settings** -> **Environments** before workflow runs.
 

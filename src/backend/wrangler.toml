@@ -46,14 +46,16 @@ dead_letter_queue = "spotibye-analysis-dlq"
 [env.development]
 vars = { ENVIRONMENT = "development", ALLOWED_REDIRECT_URIS = "http://localhost:3000,http://localhost:3000/callback,http://localhost:8080,http://127.0.0.1:8080/callback,http://127.0.0.1:5000/callback,http://127.0.0.1:5001/callback,http://127.0.0.1:5002/callback,http://127.0.0.1:5003/callback,http://127.0.0.1:8001/callback,http://127.0.0.1:8101/callback,http://127.0.0.1:8202/callback,http://127.0.0.1:8303/callback,http://127.0.0.1:8888/callback" }
 
+# Separate from production, so a dev deploy cannot touch real users' sessions or
+# cached data.
 [[env.development.kv_namespaces]]
 binding = "CACHE_KV"
-id = "f7c8b2527ab540548210382ac94514e7"
+id = "bd1c267dff1440b087f06ed73e9139c2"
 preview_id = "93fe695dd3b4494dbb566e316031d431"
 
 [[env.development.kv_namespaces]]
 binding = "SESSIONS_KV"
-id = "656074c3b2dd4400ba74f888b3337d40"
+id = "ddabbd94ad20477b8ca9a4db6670892f"
 preview_id = "df6d2b4394de4335a385f97003fa986d"
 
 [[env.development.queues.producers]]
