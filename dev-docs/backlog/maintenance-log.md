@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-31 — Backend changes on `main` deploy to dev again
+
+PR: #NN
+Scope: `.github/workflows/deploy-backend.yml`
+`deploy-dev` was skipped on every push to `main` because it needs the `test` job, which only runs for manual triggers. It now uses `!cancelled()`, so a skipped `test` no longer skips the deploy. `deploy-prod` has the same flaw on `v*` tags and is left alone on purpose: fixing it would make tags deploy to production without the Deploy Production security checks.
+
 ## 2026-12-30 — Desktop bundle launch check on macOS and Windows
 
 PR: #99

@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   # Only run tests if triggered manually. Push to main/tags skip this job
-  # (ci.yml already validates PRs and pushes); deploy jobs accept skipped test.
+  # (ci.yml already validates PRs and pushes); deploy-dev accepts a skipped test.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -57,11 +57,14 @@ jobs:
     environment: development
     permissions:
       contents: read
-    # Deploy on main branch push or manual trigger, but allow skipped test job
+    # Deploy on main branch push, or on a manual trigger once tests pass.
+    # Without a status function such as !cancelled(), GitHub skips this job
+    # whenever `test` is skipped, which is every push.
     if: |
-      (github.ref == 'refs/heads/main' && github.event_name == 'push') ||
-      github.event_name == 'workflow_dispatch' &&
-      (needs.test.result == 'success' || needs.test.result == 'skipped')
+      !cancelled() && (
+        (github.ref == 'refs/heads/main' && github.event_name == 'push') ||
+        (github.event_name == 'workflow_dispatch' && needs.test.result == 'success')
+      )
 
     steps:
     - name: Checkout code
