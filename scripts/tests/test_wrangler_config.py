@@ -42,3 +42,13 @@ def test_every_environment_allows_the_alternate_callback_ports() -> None:
 def test_production_keeps_the_web_callback() -> None:
     # Exact list membership; count() avoids a CodeQL URL-substring false positive.
     assert _allowed_redirect_uris("production").count("https://app.spotibye.com") == 1
+
+
+def test_development_and_production_do_not_share_kv_namespaces() -> None:
+    config = tomllib.loads(WRANGLER_TOML.read_text(encoding="utf-8"))
+    dev, prod = (
+        {kv["binding"]: kv["id"] for kv in config["env"][env]["kv_namespaces"]}
+        for env in ("development", "production")
+    )
+    assert dev.keys() == prod.keys() == {"CACHE_KV", "SESSIONS_KV"}
+    assert not set(dev.values()) & set(prod.values())
