@@ -1,0 +1,90 @@
+name: Desktop Bundle Smoke
+
+# Builds the real PyInstaller bundle and launches it. ci.yml runs headless on
+# Linux, so it cannot catch a Kivy, Pillow or PyInstaller bump that breaks
+# packaging or startup. The paths cover everything that goes into the bundle,
+# because startup imports most of the frontend. Run it by hand for other changes.
+on:
+  pull_request:
+    branches: [main, develop, WIP]
+    paths:
+      - 'requirements.txt'
+      - 'pyproject.toml'
+      - 'spotibye.spec'
+      - 'run_frontend_backend.py'
+      - 'src/frontend/**'
+      - '!src/frontend/tests/**'
+      - 'src/shared/**'
+      - 'resources/**'
+      - 'scripts/smoke_test_bundle.py'
+      - '.github/workflows/desktop-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Bundle and launch (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            executable: dist/SpotiBye.app/Contents/MacOS/SpotiBye
+          - os: windows-latest
+            executable: dist/SpotiBye.exe
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      # Same Python and install source as build.yml, so this tests what ships.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+          cache: 'pip'
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --prefer-binary -r requirements.txt  # NOSONAR(S8541): matches build.yml
+
+      # PyInstaller imports Kivy while collecting files. Without these settings
+      # (also used by build.yml) Kivy opens a blocking OpenGL error dialog on
+      # the Windows runner. ANGLE renders through Direct3D, which works without
+      # a GPU driver, so the launch step needs it too.
+      - name: Configure Kivy (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          {
+            echo "KIVY_GL_BACKEND=angle_sdl2"
+            echo "KIVY_WINDOW=sdl2"
+            echo "KIVY_NO_ARGS=1"
+          } >> "$GITHUB_ENV"
+
+      - name: Build bundle
+        timeout-minutes: 10
+        run: pyinstaller spotibye.spec --noconfirm --clean
+
+      - name: Launch bundle
+        timeout-minutes: 5
+        shell: bash
+        env:
+          EXECUTABLE: ${{ matrix.executable }}
+        run: |
+          # macOS runners offer no OpenGL pixel format, so Kivy cannot open a
+          # real window. The mock backend still covers packaging, imports and UI
+          # construction, but not drawing. Windows draws for real through ANGLE.
+          if [[ "${RUNNER_OS}" == "macOS" ]]; then
+            export KIVY_GL_BACKEND=mock
+          fi
+          python scripts/smoke_test_bundle.py "${EXECUTABLE}"

@@ -16,7 +16,10 @@ export default defineConfig({
     },
     coverage: {
       reporter: ['text', 'lcov'],
-      include: ['src/**/*.ts'],
+      // Sources sit at the backend root, not under src/. Include everything
+      // and exclude non-source, so new source folders are counted by default.
+      include: ['**/*.ts'],
+      exclude: ['tests/**', 'coverage/**', 'scripts/**', 'docs/**', '*.config.ts'],
     },
   },
 });

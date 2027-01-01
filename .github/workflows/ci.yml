@@ -45,6 +45,16 @@ jobs:
       - name: Test
         run: npm run test:run
 
+      # Bundles the Worker and validates wrangler.toml without deploying, so a
+      # wrangler, esbuild or dependency bump that breaks bundling fails here.
+      # Needs no Cloudflare credentials.
+      - name: Bundle Worker (dry run)
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          ./node_modules/.bin/wrangler deploy --dry-run --env development
+          ./node_modules/.bin/wrangler deploy --dry-run --env production
+
   frontend:
     name: Frontend (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
