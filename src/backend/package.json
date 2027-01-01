@@ -36,7 +36,7 @@
   "dependencies": {
     "@hono/zod-validator": "^0.9.2",
     "exceljs": "^4.4.0",
-    "hono": "^4.13.28",
+    "hono": "^5.0.5",
     "zod": "^4.6.7"
   },
   "overrides": {
