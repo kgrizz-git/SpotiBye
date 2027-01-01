@@ -10,17 +10,35 @@
 
 ---
 
+## 2026-12-30 — Desktop bundle launch check on macOS and Windows
+
+PR: #99
+Scope: `.github/workflows/desktop-smoke.yml`, `scripts/smoke_test_bundle.py`, `src/frontend/utils/smoke_check.py`
+PRs that touch Python dependencies, packaging or non-test frontend code now build the PyInstaller bundle on macOS and Windows and launch it. The app runs a self-check only when `SPOTIBYE_SMOKE_RESULT` is set, so normal launches are unchanged.
+
 ## 2026-12-30 — Ruff rule set pinned in `pyproject.toml`
 
 PR: #89
 Scope: `pyproject.toml`
 Added `[tool.ruff]` (`target-version = "py311"`) and `[tool.ruff.lint] select = ["E4", "E7", "E9", "F"]`, which is exactly the rule set ruff 0.15.20 applied by default (118 rules, identical before/after). Ruff 0.17.6 passes `ruff check src scripts` with this config, whereas with no config it reported 810 errors (Dependabot PR #82). This decouples ruff version bumps from rule-set changes; broadening rules (UP, I, BLE, RUF...) should land as separate, deliberate PRs. Note: `ruff format --check` reports 33 files on both 0.15.20 and 0.17.6; CI only runs `ruff check`, so this is pre-existing and unchanged. Internal-only; no CHANGELOG entry.
 
+## 2026-12-30 — CI bundles the Worker; backend coverage reports real numbers
+
+PR: #96
+Scope: `.github/workflows/ci.yml`, `src/backend/vitest.config.ts`
+CI now runs `wrangler deploy --dry-run` for development and production, so bundling failures surface before a deploy. `npm run test:coverage` reported 0% because its include path was `src/**`, which does not exist in the backend; it now covers all backend source.
+
 ## 2026-12-30 — Dependabot: ruff no longer grouped with minor/patch pip updates
 
 PR: #87
 Scope: `.github/dependabot.yml`
 Added `exclude-patterns: ["ruff"]` to the pip `minor-patch-updates` group so ruff bumps arrive as their own Dependabot PR. Ruff is 0.x and, with no `[tool.ruff]` config, minor bumps change the default rule set (PR #82's 0.15.20 -> 0.17.6 produced 810 lint errors) and should not block unrelated updates like kivy. Internal-only; no CHANGELOG entry.
+
+## 2026-12-30 — Frontend CI also runs on Python 3.13
+
+PR: #97
+Scope: `.github/workflows/ci.yml`
+Frontend lint, type checks and tests now run on Python 3.11 (oldest supported) and 3.13 (the version `build.yml` ships). Previously only 3.11 was tested.
 
 ## 2026-12-30 — Scheduled OSV findings cleared again (glob 15, minimatch 11.0.31, ws 8.23.2)
 

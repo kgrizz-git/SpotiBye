@@ -71,6 +71,8 @@ The format follows Keep a Changelog and this project uses Semantic Versioning.
 - Replaced `'as unknown as T'` casts in `spotify.ts` (`getAudioFeatures`, `getArtist`, `getMultipleAudioFeatures`) with typed wrappers that perform runtime shape checks and throw on invalid input.
 
 ### Fixed
+- The packaged Windows app no longer hangs at launch. Windowed builds have no console, which sent logging into an endless loop before the window opened.
+- Windows builds now include the ANGLE graphics libraries, so `KIVY_GL_BACKEND=angle_sdl2` works on PCs whose OpenGL driver is missing or too old.
 - CSV exports no longer break a row when a playlist name, owner, or other field contains a quote, comma, semicolon, newline, or carriage return.
 - CSV exports prefix cells that start with `=`, `+`, `@`, a tab, a line break, a non-numeric `-`, or the full-width forms of these characters with `'`, so spreadsheets do not run a track, artist, or playlist name as a formula. The same `'` is added after a `;` that is followed by one of these characters, because Excel in locales that use `;` as the list separator splits CSV cells there. Negative numbers such as loudness are unchanged.
 - Spotify login against the production backend no longer fails with `DISALLOWED_REDIRECT_URI`. The production allowlist now includes the desktop app's loopback callback (`http://127.0.0.1:8080/callback`), plus alternate callback ports (`5000`–`5003`, `8001`, `8101`, `8202`, `8303`, `8888`) for users who set `SPOTIBYE_OAUTH_PORT`.
